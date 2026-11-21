@@ -33,6 +33,9 @@ JANELA_TELA_INICIAL = timedelta(days=7)
 # Presença é marcável/desmarcável de início até término + este intervalo.
 JANELA_PRESENCA = timedelta(days=7)
 
+# Ocorrências podem ser marcadas/desmarcadas de hoje até 7 dias atrás, inclusive.
+JANELA_OCORRENCIA = 7
+
 
 # Modos de Recorrência de uma Atividade.
 TODOS_OS_DIAS = "todos_os_dias"
@@ -155,6 +158,9 @@ class Organizador:
         for evento in self._estado["eventos"]:
             evento.setdefault("xp", None)
             evento.setdefault("presente_em", None)
+        # Tolerância a estados gravados antes da issue 07.
+        for atividade in self._estado["atividades"]:
+            atividade.setdefault("feitas", [])
 
     @property
     def estado(self):
@@ -369,6 +375,7 @@ class Organizador:
             "arquivada_em": None,
             "tags": [],
             "versoes": [{"desde": hoje, "recorrencia": recorrencia, "horario": horario}],
+            "feitas": [],
         }
         self._estado["atividades"].append(atividade)
         return atividade["id"]
@@ -406,6 +413,11 @@ class Organizador:
         - `vigente`: versão ({desde, recorrencia, horario}) que vale hoje
           (ou a última, sem `agora`; a primeira, se hoje for antes do início);
         - `agendada`: versão que passa a valer depois de hoje, ou None.
+
+        Com `agora`, também:
+        - `feitas_semana` / `previstas_semana`: da Semana atual;
+        - `janela`: os dias de hoje até 7 dias atrás (do mais recente ao mais
+          antigo), cada um `{dia, previsto, feita, pode_marcar}`.
         """
         atividades = copy.deepcopy(self._estado["atividades"])
         for atividade in atividades:
@@ -419,6 +431,13 @@ class Organizador:
             futuras = [v for v in versoes if v["desde"] > hoje]
             atividade["vigente"] = ate_hoje[-1] if ate_hoje else versoes[0]
             atividade["agendada"] = futuras[-1] if futuras and ate_hoje else None
+            original = self._atividade(atividade["id"])
+            atividade["feitas_semana"] = self._feitas_na_semana(original, agora.date())
+            atividade["previstas_semana"] = self.previstas_na_semana(atividade["id"], agora.date())
+            atividade["janela"] = [
+                self._situacao_do_dia(original, agora.date() - timedelta(days=i), agora)
+                for i in range(JANELA_OCORRENCIA + 1)
+            ]
         return atividades
 
     def obter_atividade(self, id_atividade, agora=None):
@@ -487,6 +506,121 @@ class Organizador:
         recorrencia = versao["recorrencia"]
         return recorrencia["modo"] != DIAS or numero_do_dia(dia) in recorrencia["dias"]
 
+    # ---- Ocorrências -------------------------------------------------
+    # As Ocorrências feitas ficam na Atividade, em `feitas`: lista ordenada
+    # de datas ISO ("AAAA-MM-DD"), no máximo uma por dia.
+
+    def marcar_ocorrencia(self, id_atividade, dia, agora):
+        atividade = self._atividade(id_atividade)
+        self._verificar_ocorrencia(atividade, dia, agora)
+        texto = dia.isoformat()
+        if texto in atividade["feitas"]:
+            raise RegraViolada("Esta Ocorrência já está marcada como feita.")
+        versao = self._versao_no_dia(atividade, dia)
+        if versao["recorrencia"]["modo"] == N_VEZES:
+            n = versao["recorrencia"]["n"]
+            if self._feitas_no_trecho(atividade, dia, versao) >= n:
+                raise RegraViolada(
+                    f"O limite de {n} Ocorrência(s) feita(s) nesta Semana já foi atingido."
+                )
+        atividade["feitas"] = sorted(atividade["feitas"] + [texto])
+
+    def desmarcar_ocorrencia(self, id_atividade, dia, agora):
+        atividade = self._atividade(id_atividade)
+        self._verificar_ocorrencia(atividade, dia, agora)
+        texto = dia.isoformat()
+        if texto not in atividade["feitas"]:
+            raise RegraViolada("Esta Ocorrência não está marcada como feita.")
+        atividade["feitas"] = [d for d in atividade["feitas"] if d != texto]
+
+    def ocorrencias_feitas(self, id_atividade):
+        """Datas ISO das Ocorrências feitas, em ordem."""
+        return list(self._atividade(id_atividade)["feitas"])
+
+    def feitas_na_semana(self, id_atividade, dia):
+        """Quantidade de Ocorrências feitas na Semana que contém `dia`."""
+        return self._feitas_na_semana(self._atividade(id_atividade), dia)
+
+    def ocorrencias_do_dia(self, dia, agora):
+        """Ocorrências a mostrar no dia (tela inicial).
+
+        Entram as Atividades previstas no dia com horário fixo e as de
+        "Todos os dias" e "Dias" sem horário; "N vezes" sem horário só entra
+        se já foi feita no dia (o encaixe no Planejamento vem na issue 08).
+        As com horário vêm primeiro, em ordem de hora; depois as demais, em
+        ordem de criação. Cada item: {atividade_id, titulo, dia, horario,
+        feita, pode_marcar}.
+        """
+        com_horario, sem_horario = [], []
+        for atividade in self._estado["atividades"]:
+            if not self._dia_previsto(atividade, dia):
+                continue
+            versao = self._versao_no_dia(atividade, dia)
+            situacao = self._situacao_do_dia(atividade, dia, agora)
+            if (
+                versao["horario"] is None
+                and versao["recorrencia"]["modo"] == N_VEZES
+                and not situacao["feita"]
+            ):
+                continue
+            item = {
+                "atividade_id": atividade["id"],
+                "titulo": atividade["titulo"],
+                "dia": dia,
+                "horario": versao["horario"],
+                "feita": situacao["feita"],
+                "pode_marcar": situacao["pode_marcar"],
+            }
+            (com_horario if versao["horario"] else sem_horario).append(item)
+        com_horario.sort(key=lambda o: o["horario"])
+        return com_horario + sem_horario
+
+    def _situacao_do_dia(self, atividade, dia, agora):
+        """{dia, previsto, feita, pode_marcar} de uma Atividade num dia."""
+        previsto = self._dia_previsto(atividade, dia)
+        feita = dia.isoformat() in atividade["feitas"]
+        pode = previsto and not feita
+        if pode:
+            try:
+                self._verificar_ocorrencia(atividade, dia, agora)
+            except RegraViolada:
+                pode = False
+        if pode:
+            versao = self._versao_no_dia(atividade, dia)
+            if versao["recorrencia"]["modo"] == N_VEZES:
+                pode = self._feitas_no_trecho(atividade, dia, versao) < versao["recorrencia"]["n"]
+        return {"dia": dia, "previsto": previsto, "feita": feita, "pode_marcar": pode}
+
+    def _verificar_ocorrencia(self, atividade, dia, agora):
+        hoje = agora.date()
+        if dia > hoje:
+            raise RegraViolada("Não é possível marcar Ocorrências em dias futuros.")
+        if dia < hoje - timedelta(days=JANELA_OCORRENCIA):
+            raise RegraViolada(
+                "Só é possível marcar ou desmarcar Ocorrências de hoje até 7 dias atrás."
+            )
+        if not self._dia_previsto(atividade, dia):
+            raise RegraViolada("Esta Atividade não está prevista neste dia.")
+
+    @staticmethod
+    def _dias_da_semana(dia):
+        domingo = inicio_da_semana(dia)
+        return [domingo + timedelta(days=i) for i in range(7)]
+
+    def _feitas_na_semana(self, atividade, dia):
+        textos = {d.isoformat() for d in self._dias_da_semana(dia)}
+        return sum(1 for d in atividade["feitas"] if d in textos)
+
+    def _feitas_no_trecho(self, atividade, dia, versao):
+        """Feitas na Semana de `dia`, nos dias regidos pela mesma versão ("N vezes")."""
+        total = 0
+        for d in self._dias_da_semana(dia):
+            if d.isoformat() in atividade["feitas"]:
+                v = self._versao_no_dia(atividade, d)
+                if v is not None and v["desde"] == versao["desde"]:
+                    total += 1
+        return total
+
     def _atividade(self, id_atividade):
         for atividade in self._estado["atividades"]:
             if atividade["id"] == id_atividade:
@@ -510,6 +644,8 @@ class Organizador:
         Ambas ordenadas por prazo. Tarefas sem prazo não aparecem.
         - `eventos`: Eventos que tocam o dia de hoje, em ordem de horário,
           com `sobreposicao`, `presenca` e `presenca_aberta`.
+        - `ocorrencias`: Ocorrências de Atividades de hoje (ver
+          `ocorrencias_do_dia`).
         """
         atrasadas, proximas = [], []
         limite = agora + JANELA_TELA_INICIAL
@@ -528,6 +664,7 @@ class Organizador:
             "atrasadas": sorted(atrasadas, key=por_prazo),
             "proximas": sorted(proximas, key=por_prazo),
             "eventos": self.eventos_do_dia(agora.date(), agora),
+            "ocorrencias": self.ocorrencias_do_dia(agora.date(), agora),
         }
 
     def listar_registros_conclusao(self):

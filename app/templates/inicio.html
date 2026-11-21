@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% from "_eventos.html" import item_evento %}
+{% from "_ocorrencias.html" import item_ocorrencia %}
 {% block titulo %}Início{% endblock %}
 {% macro item_tarefa(t) %}
   <li class="item{% if t.atrasada %} item-atrasada{% endif %}">
@@ -31,6 +32,17 @@
       </ul>
     {% else %}
       <p class="vazio">Nenhum Evento hoje.</p>
+    {% endif %}
+  </section>
+
+  <section>
+    <h2>Atividades de hoje</h2>
+    {% if tela.ocorrencias %}
+      <ul class="lista">
+        {% for o in tela.ocorrencias %}{{ item_ocorrencia(o, voltar="inicio") }}{% endfor %}
+      </ul>
+    {% else %}
+      <p class="vazio">Nenhuma Ocorrência prevista para hoje. Veja suas <a href="{{ url_for('atividades') }}">Atividades</a>.</p>
     {% endif %}
   </section>
 

@@ -3,7 +3,7 @@
 Nenhuma regra de negócio mora aqui.
 """
 
-from datetime import datetime, time
+from datetime import date, datetime, time
 from pathlib import Path
 
 from flask import Flask, abort, redirect, render_template, request, url_for
@@ -16,6 +16,7 @@ from organizador import (
     Organizador,
     RegraViolada,
     descrever_recorrencia,
+    numero_do_dia,
 )
 from repositorio import RepositorioJSON
 
@@ -441,6 +442,46 @@ def create_app(caminho_dados=CAMINHO_DADOS):
             return tela_atividades(str(erro), status=422)
         repositorio.salvar(org.estado)
         return redirect(url_for("atividades"))
+
+    # ---- Ocorrências ------------------------------------------------
+
+    # Telas para as quais uma ação de Ocorrência pode voltar (campo `voltar`).
+    TELAS_DE_RETORNO_OCORRENCIA = {"inicio": tela_inicio, "atividades": tela_atividades}
+
+    def ler_dia(texto):
+        try:
+            return date.fromisoformat((texto or "").strip())
+        except ValueError:
+            raise RegraViolada("Dia inválido.")
+
+    def acao_ocorrencia(id_atividade, acao):
+        voltar = request.form.get("voltar", "atividades")
+        if voltar not in TELAS_DE_RETORNO_OCORRENCIA:
+            voltar = "atividades"
+        momento = agora()
+        org = carregar(momento)
+        try:
+            acao(org, id_atividade, ler_dia(request.form.get("dia")), momento)
+        except RegraViolada as erro:
+            return TELAS_DE_RETORNO_OCORRENCIA[voltar](str(erro), status=422)
+        repositorio.salvar(org.estado)
+        return redirect(url_for(voltar))
+
+    @app.post("/atividades/<id_atividade>/ocorrencia")
+    def marcar_ocorrencia(id_atividade):
+        return acao_ocorrencia(
+            id_atividade, lambda org, i, d, m: org.marcar_ocorrencia(i, d, m)
+        )
+
+    @app.post("/atividades/<id_atividade>/desmarcar-ocorrencia")
+    def desmarcar_ocorrencia(id_atividade):
+        return acao_ocorrencia(
+            id_atividade, lambda org, i, d, m: org.desmarcar_ocorrencia(i, d, m)
+        )
+
+    @app.template_filter("dia_curto")
+    def dia_curto(dia):
+        return f"{NOMES_DIAS[numero_do_dia(dia)]} {dia.strftime('%d/%m')}"
 
     def registrar_placeholder(endpoint, url, titulo):
         def tela():

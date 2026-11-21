@@ -1,0 +1,30 @@
+{# Botão de marcar/desmarcar uma Ocorrência (Atividade + dia). #}
+{% macro botao_ocorrencia(id_atividade, dia, feita, pode_marcar, voltar, rotulo_marcar="Marcar feita", rotulo_desmarcar="Desmarcar", classe="") %}
+  {% if feita %}
+    <form method="post" action="{{ url_for('desmarcar_ocorrencia', id_atividade=id_atividade) }}">
+      <input type="hidden" name="dia" value="{{ dia.isoformat() }}">
+      <input type="hidden" name="voltar" value="{{ voltar }}">
+      <button type="submit" class="secundario {{ classe }}" title="Desmarcar Ocorrência">{{ rotulo_desmarcar }}</button>
+    </form>
+  {% elif pode_marcar %}
+    <form method="post" action="{{ url_for('marcar_ocorrencia', id_atividade=id_atividade) }}">
+      <input type="hidden" name="dia" value="{{ dia.isoformat() }}">
+      <input type="hidden" name="voltar" value="{{ voltar }}">
+      <button type="submit" class="{{ classe }}" title="Marcar Ocorrência como feita">{{ rotulo_marcar }}</button>
+    </form>
+  {% endif %}
+{% endmacro %}
+
+{% macro item_ocorrencia(o, voltar="inicio") %}
+  <li class="item{% if o.feita %} item-feita{% endif %}">
+    <div class="item-cabecalho">
+      <strong class="item-titulo">{{ o.titulo }}</strong>
+      {% if o.horario %}<span class="selo">às {{ o.horario }}</span>{% endif %}
+      {% if o.feita %}<span class="selo selo-concluida">Feita</span>
+      {% elif not o.pode_marcar %}<span class="selo" title="Limite de Ocorrências da Semana atingido">Limite da Semana</span>{% endif %}
+    </div>
+    <div class="acoes">
+      {{ botao_ocorrencia(o.atividade_id, o.dia, o.feita, o.pode_marcar, voltar) }}
+    </div>
+  </li>
+{% endmacro %}
