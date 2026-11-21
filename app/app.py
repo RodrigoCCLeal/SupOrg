@@ -574,8 +574,12 @@ def create_app(caminho_dados=CAMINHO_DADOS):
     @app.post("/planejar-semana/ocorrencias/encaixar")
     def encaixar_ocorrencia():
         f = request.form
+        # `de` (opcional) é o dia da Ocorrência arrastada da bandeja; sem JS ele
+        # não é enviado e o dia vem só do formulário.
+        de = ler_dia(f.get("de")) if f.get("de") else None
         return acao_planejamento(lambda org, m: org.encaixar_ocorrencia(
-            f.get("atividade_id", ""), ler_dia(f.get("dia")), ler_hora(f.get("hora")), m
+            f.get("atividade_id", ""), ler_dia(f.get("dia")), ler_hora(f.get("hora")), m,
+            dia_da_ocorrencia=de,
         ))
 
     @app.post("/planejar-semana/ocorrencias/mover")

@@ -85,7 +85,13 @@
       return { form: mover, trocas: { dia: dia, hora: hora } };
     }
     var encaixar = formularioDe(item, "form-encaixar-ocorrencia");
-    return encaixar && { form: encaixar, trocas: { dia: dia, hora: hora } };
+    if (!encaixar) return null;
+    var trocas = { dia: dia, hora: hora };
+    // Em "Todos os dias" e "Dias" a Ocorrência da bandeja tem dia fixo
+    // (data-dia). Enviamos esse dia em `de` para o servidor recusar a
+    // soltura em outra coluna, em vez de encaixar a Ocorrência daquele dia.
+    if (item.dataset.dia) trocas.de = item.dataset.dia;
+    return { form: encaixar, trocas: trocas };
   }
 
   function alvoDe(evento) {

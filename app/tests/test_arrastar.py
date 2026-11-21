@@ -191,3 +191,23 @@ def test_soltar_na_bandeja_devolve(cliente):
     r = client.post("/planejar-semana/tarefas/desencaixar", data={"tarefa_id": id_, "semana": "atual"})
     assert r.status_code == 302
     assert repo.carregar()["planejamento"]["tarefas"] == []
+
+
+def test_soltar_ocorrencia_de_dia_fixo_em_outra_coluna_mostra_a_mensagem(cliente):
+    # O JS envia `de` com o dia da Ocorrência arrastada; o servidor recusa
+    # em vez de encaixar a Ocorrência do dia da coluna.
+    client, repo = cliente
+    id_ = criar_atividade(client, repo, titulo="Meditar", modo="todos_os_dias")
+    domingo = domingo_desta_semana() + 7 * DIA
+    r = client.post("/planejar-semana/ocorrencias/encaixar", data={
+        "atividade_id": id_, "semana": "proxima", "dia": domingo.isoformat(),
+        "de": (domingo + 2 * DIA).isoformat(), "hora": "14:00",
+    })
+    assert r.status_code == 422
+    assert "presa ao seu dia" in r.get_data(as_text=True)
+    assert repo.carregar()["planejamento"]["ocorrencias"] == []
+
+
+def test_script_envia_o_dia_da_ocorrencia_arrastada_da_bandeja():
+    js = SCRIPT.read_text(encoding="utf-8")
+    assert re.search(r"trocas\.de\s*=\s*item\.dataset\.dia", js)

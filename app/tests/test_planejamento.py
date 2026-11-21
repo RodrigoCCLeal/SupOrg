@@ -126,6 +126,34 @@ def test_mover_todos_os_dias_para_outro_dia_e_recusado():
     assert encaixes(org, id_) == [("2026-03-11", "07:00")]
 
 
+def test_encaixar_da_bandeja_em_outro_dia_e_recusado_em_todos_os_dias():
+    # Arrastar a Ocorrência de quinta para a coluna de quarta não pode encaixar
+    # a Ocorrência de quarta no lugar dela.
+    org, id_ = nova()
+    with pytest.raises(RegraViolada, match="presa ao seu dia"):
+        org.encaixar_ocorrencia(id_, HOJE, time(7, 0), AGORA, dia_da_ocorrencia=HOJE + DIA)
+    assert encaixes(org, id_) == []
+
+
+def test_encaixar_da_bandeja_em_outro_dia_e_recusado_em_dias():
+    org, id_ = nova(recorrencia=dias(1, 3))  # seg e qua
+    with pytest.raises(RegraViolada, match="presa ao seu dia"):
+        org.encaixar_ocorrencia(id_, HOJE, time(7, 0), AGORA, dia_da_ocorrencia=HOJE - 2 * DIA)
+    assert encaixes(org, id_) == []
+
+
+def test_encaixar_da_bandeja_no_proprio_dia_aceita_dia_da_ocorrencia():
+    org, id_ = nova()
+    org.encaixar_ocorrencia(id_, HOJE, time(7, 0), AGORA, dia_da_ocorrencia=HOJE)
+    assert encaixes(org, id_) == [("2026-03-11", "07:00")]
+
+
+def test_n_vezes_ignora_dia_da_ocorrencia():
+    org, id_ = nova(recorrencia=n_vezes(2))
+    org.encaixar_ocorrencia(id_, HOJE + DIA, time(7, 0), AGORA, dia_da_ocorrencia=HOJE)
+    assert encaixes(org, id_) == [("2026-03-12", "07:00")]
+
+
 # ---- "N vezes": dia e hora escolhidos -------------------------------
 
 

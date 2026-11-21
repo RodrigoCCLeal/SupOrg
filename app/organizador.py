@@ -877,8 +877,14 @@ class Organizador:
         domingo = inicio_da_semana(agora.date())
         return [domingo, domingo + timedelta(days=7)]
 
-    def encaixar_ocorrencia(self, id_atividade, dia, hora, agora):
-        """Encaixa uma Ocorrência da bandeja no dia `dia` (date) à hora `hora` (time)."""
+    def encaixar_ocorrencia(self, id_atividade, dia, hora, agora, dia_da_ocorrencia=None):
+        """Encaixa uma Ocorrência da bandeja no dia `dia` (date) à hora `hora` (time).
+
+        `dia_da_ocorrencia` é o dia da Ocorrência escolhida na bandeja, quando
+        ele é fixo ("Todos os dias" e "Dias"). Se for diferente de `dia`, o
+        encaixe é recusado: a Ocorrência fica presa ao seu dia, e encaixar a
+        de outro dia no lugar dela seria trocar uma pela outra.
+        """
         atividade = self._atividade(id_atividade)
         self._verificar_semana_planejavel(dia, agora)
         hora = _validar_horario(hora)
@@ -887,6 +893,12 @@ class Organizador:
         versao = self._versao_no_dia(atividade, dia)
         if versao is None:
             raise RegraViolada("A Atividade não está ativa neste dia.")
+        if (
+            dia_da_ocorrencia is not None
+            and dia_da_ocorrencia != dia
+            and versao["recorrencia"]["modo"] != N_VEZES
+        ):
+            raise RegraViolada("Esta Ocorrência fica presa ao seu dia; só a hora pode mudar.")
         if versao["horario"] is not None:
             raise RegraViolada("Esta Atividade tem horário fixo e não precisa ser encaixada.")
         if not self._dia_previsto(atividade, dia):
