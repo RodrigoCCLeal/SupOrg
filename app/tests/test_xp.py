@@ -17,6 +17,12 @@ HORA = timedelta(hours=1)
 DIA = timedelta(days=1)
 
 
+@pytest.fixture(autouse=True)
+def sem_conquistas(monkeypatch):
+    """Isola o XP desta fatia do bônus das Conquistas (issue 15, ver test_conquistas.py)."""
+    monkeypatch.setattr(Organizador, "_avaliar_conquistas", lambda self, agora: None)
+
+
 def valores(org):
     return [l["valor"] for l in org.extrato_xp()]
 

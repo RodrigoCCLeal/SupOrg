@@ -81,6 +81,28 @@ ORIGENS_XP = {
 }
 
 
+# Conquistas (issue 15): chave -> (nome, descrição). Ordem de exibição.
+XP_CONQUISTA = 20
+CONQUISTAS = {
+    "primeiro_passo": ("Primeiro passo", "Concluir a primeira Tarefa."),
+    "sequencia_de_7": (
+        "Sequência de 7",
+        "Fazer 7 Ocorrências seguidas, na ordem dos dias previstos, de uma mesma Atividade.",
+    ),
+    "semana_perfeita": (
+        "Semana perfeita",
+        "Fechar uma Semana com 100% em todas as Atividades com Ocorrências previstas.",
+    ),
+    "encarou_o_dificil": ("Encarou o difícil", "Concluir 10 Tarefas Muito difíceis."),
+    "pontual": ("Pontual", "Concluir 20 Tarefas até o prazo."),
+    "presente": ("Presente", "Marcar Presença em 10 Eventos."),
+}
+SEQUENCIA_CONQUISTA = 7
+META_MUITO_DIFICIL = 10
+META_PONTUAL = 20
+META_PRESENCAS = 10
+
+
 class RegraViolada(Exception):
     """Ação recusada por uma regra do domínio (mensagem em português)."""
 
@@ -95,6 +117,7 @@ def estado_vazio():
         "planejamento": {"ocorrencias": [], "tarefas": []},
         "graficos": [],
         "xp": [],
+        "conquistas": [],
         "ultimo_processamento": None,
     }
 
@@ -201,6 +224,8 @@ class Organizador:
         self._estado.setdefault("graficos", [])
         # Tolerância a estados gravados antes da issue 13.
         self._estado.setdefault("xp", [])
+        # Tolerância a estados gravados antes da issue 15.
+        self._estado.setdefault("conquistas", [])
         # Tolerância a estados gravados antes da issue 08.
         planejamento = self._estado.setdefault("planejamento", {})
         planejamento.setdefault("ocorrencias", [])
@@ -249,6 +274,7 @@ class Organizador:
             for domingo in self._semanas_a_fechar(anterior, agora):
                 self._fechar_semana(domingo, agora)
         self._estado["ultimo_processamento"] = _para_texto(agora)
+        self._avaliar_conquistas(agora)
 
     def ultimo_processamento(self):
         return _para_data(self._estado["ultimo_processamento"])
@@ -301,6 +327,7 @@ class Organizador:
             DIFICULDADES[tarefa["dificuldade"]],
             f"Tarefa concluída: {tarefa['titulo']} ({tarefa['dificuldade']})",
         )
+        self._avaliar_conquistas(agora)
 
     def desmarcar_tarefa(self, id_tarefa, agora):
         tarefa = self._tarefa(id_tarefa)
@@ -316,6 +343,7 @@ class Organizador:
             agora, ORIGEM_TAREFA, f"tarefa:{tarefa['id']}",
             f"Estorno: Tarefa desmarcada: {tarefa['titulo']}",
         )
+        self._avaliar_conquistas(agora)
 
     def apagar_tarefa(self, id_tarefa):
         tarefa = self._tarefa(id_tarefa)
@@ -390,6 +418,7 @@ class Organizador:
                 agora, ORIGEM_PRESENCA, f"presenca:{evento['id']}", evento["xp"],
                 f"Presença no Evento: {evento['titulo']}",
             )
+        self._avaliar_conquistas(agora)
 
     def desmarcar_presenca(self, id_evento, agora):
         evento = self._evento(id_evento)
@@ -401,6 +430,7 @@ class Organizador:
             agora, ORIGEM_PRESENCA, f"presenca:{evento['id']}",
             f"Estorno: Presença desmarcada: {evento['titulo']}",
         )
+        self._avaliar_conquistas(agora)
 
     def listar_eventos(self, agora=None):
         """Eventos ordenados por início, cada um com `sobreposicao` (bool).
@@ -629,6 +659,7 @@ class Organizador:
                 )
         atividade["feitas"] = sorted(atividade["feitas"] + [texto])
         self._recalcular_semana_fechada(atividade, dia, agora)
+        self._avaliar_conquistas(agora)
 
     def desmarcar_ocorrencia(self, id_atividade, dia, agora):
         atividade = self._atividade(id_atividade)
@@ -638,6 +669,7 @@ class Organizador:
             raise RegraViolada("Esta Ocorrência não está marcada como feita.")
         atividade["feitas"] = [d for d in atividade["feitas"] if d != texto]
         self._recalcular_semana_fechada(atividade, dia, agora)
+        self._avaliar_conquistas(agora)
 
     def ocorrencias_feitas(self, id_atividade):
         """Datas ISO das Ocorrências feitas, em ordem."""
@@ -1193,6 +1225,131 @@ class Organizador:
 
     def _estornar_xp(self, agora, origem, referencia, descricao):
         return self._ajustar_xp(agora, origem, referencia, 0, descricao)
+
+    # ---- Conquistas ---------------------------------------------------
+    # Estado: `conquistas` = [{chave, obtida_em (ISO)}] em ordem de obtenção.
+    # `_avaliar_conquistas(agora)` roda ao fim de `processar` e dos comandos
+    # que mudam os fatos contados (concluir/desmarcar Tarefa, marcar/desmarcar
+    # Presença e Ocorrência). Cada Conquista é concedida uma única vez, com
+    # lançamento de XP_CONQUISTA na referência "conquista:<chave>", e nunca é
+    # perdida. As condições olham o estado atual (Tarefas + Registros, Eventos,
+    # Ocorrências feitas, Semanas fechadas).
+
+    def conquistas(self):
+        """As seis Conquistas, na ordem de CONQUISTAS: {chave, nome, descricao,
+        xp, obtida (bool), obtida_em (datetime ou None)}."""
+        obtidas = {c["chave"]: c["obtida_em"] for c in self._estado["conquistas"]}
+        return [
+            {
+                "chave": chave,
+                "nome": nome,
+                "descricao": descricao,
+                "xp": XP_CONQUISTA,
+                "obtida": chave in obtidas,
+                "obtida_em": _para_data(obtidas.get(chave)),
+            }
+            for chave, (nome, descricao) in CONQUISTAS.items()
+        ]
+
+    def _avaliar_conquistas(self, agora):
+        obtidas = {c["chave"] for c in self._estado["conquistas"]}
+        condicoes = {
+            "primeiro_passo": lambda: len(self._tarefas_concluidas()) >= 1,
+            "sequencia_de_7": lambda: any(
+                self._maior_sequencia(a, agora.date()) >= SEQUENCIA_CONQUISTA
+                for a in self._estado["atividades"]
+            ),
+            "semana_perfeita": self._houve_semana_perfeita,
+            "encarou_o_dificil": lambda: sum(
+                1 for c in self._tarefas_concluidas() if c["dificuldade"] == "Muito difícil"
+            ) >= META_MUITO_DIFICIL,
+            "pontual": lambda: sum(
+                1 for c in self._tarefas_concluidas()
+                if c["prazo"] is not None and c["concluida_em"] <= c["prazo"]
+            ) >= META_PONTUAL,
+            "presente": lambda: sum(
+                1 for e in self._estado["eventos"] if e["presente_em"] is not None
+            ) >= META_PRESENCAS,
+        }
+        for chave, (nome, _) in CONQUISTAS.items():
+            if chave in obtidas or not condicoes[chave]():
+                continue
+            self._estado["conquistas"].append({"chave": chave, "obtida_em": _para_texto(agora)})
+            self._lancar_xp(
+                agora, ORIGEM_CONQUISTA, f"conquista:{chave}", XP_CONQUISTA,
+                f"Conquista obtida: {nome}",
+            )
+
+    def _tarefas_concluidas(self):
+        """Tarefas concluídas existentes e Registros feitos, como
+        {dificuldade, prazo, concluida_em} (datas em datetime)."""
+        fontes = [t for t in self._estado["tarefas"] if t["concluida_em"] is not None]
+        fontes += [r for r in self._estado["registros_conclusao"] if r["feita"]]
+        return [
+            {
+                "dificuldade": f["dificuldade"],
+                "prazo": _para_data(f["prazo"]),
+                "concluida_em": _para_data(f["concluida_em"]),
+            }
+            for f in fontes
+        ]
+
+    def _maior_sequencia(self, atividade, hoje):
+        """Maior quantidade de Ocorrências feitas seguidas, na ordem dos dias previstos.
+
+        "Todos os dias"/"Dias": cada dia previsto é uma Ocorrência; um dia
+        previsto anterior a hoje e não feito quebra a sequência (hoje ainda
+        não quebra). "N vezes": cada trecho da Semana regido por uma mesma
+        versão prevê min(N, dias ativos) Ocorrências; as feitas somam e, se o
+        trecho já terminou (último dia antes de hoje) com menos feitas que
+        previstas, a sequência quebra depois delas.
+        """
+        feitas = set(atividade["feitas"])
+        maior = atual = 0
+        trechos_vistos = set()
+        d = date.fromisoformat(atividade["inicio"])
+        while d <= hoje:
+            versao = self._versao_no_dia(atividade, d)
+            if versao is None:
+                break  # depois do arquivamento
+            if versao["recorrencia"]["modo"] == N_VEZES:
+                chave = (inicio_da_semana(d), versao["desde"])
+                if chave not in trechos_vistos:
+                    trechos_vistos.add(chave)
+                    dias = self._dias_do_trecho(atividade, d, versao)
+                    previstas = min(versao["recorrencia"]["n"], len(dias))
+                    n_feitas = sum(1 for x in dias if x.isoformat() in feitas)
+                    atual += n_feitas
+                    maior = max(maior, atual)
+                    if dias[-1] < hoje and n_feitas < previstas:
+                        atual = 0
+            elif self._dia_previsto(atividade, d):
+                if d.isoformat() in feitas:
+                    atual += 1
+                    maior = max(maior, atual)
+                elif d < hoje:
+                    atual = 0
+            d += timedelta(days=1)
+        return maior
+
+    def _houve_semana_perfeita(self):
+        """Se alguma Semana fechada teve 100% em todas as Atividades que lançam
+        XP nela (`_resultado_semana` não None: previstas > 0 e não arquivada
+        até o sábado), havendo ao menos uma."""
+        inicios = [a["inicio"] for a in self._estado["atividades"]]
+        if not inicios:
+            return False
+        domingo = inicio_da_semana(date.fromisoformat(min(inicios)))
+        while self._semana_fechada(domingo):
+            resultados = [
+                r
+                for r in (self._resultado_semana(a, domingo) for a in self._estado["atividades"])
+                if r is not None
+            ]
+            if resultados and all(r["feitas"] >= r["previstas"] for r in resultados):
+                return True
+            domingo += timedelta(days=7)
+        return False
 
     def listar_registros_conclusao(self):
         return copy.deepcopy(self._estado["registros_conclusao"])

@@ -17,6 +17,12 @@ DIA = timedelta(days=1)
 TODOS = {"modo": TODOS_OS_DIAS}
 
 
+@pytest.fixture(autouse=True)
+def sem_conquistas(monkeypatch):
+    """Isola o XP desta fatia do bônus das Conquistas (issue 15, ver test_conquistas.py)."""
+    monkeypatch.setattr(Organizador, "_avaliar_conquistas", lambda self, agora: None)
+
+
 def dia(n):
     """Dia `n` de março de 2026."""
     return date(2026, 3, n)

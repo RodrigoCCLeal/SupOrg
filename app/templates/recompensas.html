@@ -9,6 +9,24 @@
   </section>
 
   <section>
+    <h2>Conquistas</h2>
+    <ul class="conquistas">
+      {% for c in conquistas %}
+        <li class="conquista {{ 'obtida' if c.obtida else 'bloqueada' }}">
+          <strong>{{ c.nome }}</strong>
+          <span class="selo">+{{ c.xp }} XP</span>
+          <p>{{ c.descricao }}</p>
+          {% if c.obtida %}
+            <p class="quando">Obtida em {{ c.obtida_em.strftime("%d/%m/%Y %H:%M") }}</p>
+          {% else %}
+            <p class="quando">Bloqueada</p>
+          {% endif %}
+        </li>
+      {% endfor %}
+    </ul>
+  </section>
+
+  <section>
     <h2>Extrato de XP</h2>
     {% if extrato %}
       <table class="extrato">

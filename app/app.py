@@ -709,6 +709,7 @@ def create_app(caminho_dados=CAMINHO_DADOS):
             saldo=org.saldo_xp(),
             extrato=list(reversed(org.extrato_xp())),
             origens=ORIGENS_XP,
+            conquistas=org.conquistas(),
         )
 
     def registrar_placeholder(endpoint, url, titulo):

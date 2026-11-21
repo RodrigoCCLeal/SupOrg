@@ -258,3 +258,11 @@ button.perigo { background: var(--superficie); color: var(--erro); border: 1px s
 .extrato .numero { text-align: right; white-space: nowrap; }
 .extrato .ganho { color: #2b8a3e; font-weight: 600; }
 .extrato .gasto { color: var(--erro); font-weight: 600; }
+
+/* Conquistas (issue 15) */
+.conquistas { list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr)); gap: 0.75rem; }
+.conquista { background: var(--superficie); border: 1px solid var(--borda); border-radius: 8px; padding: 0.75rem; }
+.conquista p { margin: 0.35rem 0 0; font-size: 0.9rem; }
+.conquista .quando { color: var(--suave); font-size: 0.8rem; }
+.conquista.obtida { border-color: #2b8a3e; }
+.conquista.bloqueada { opacity: 0.6; }
