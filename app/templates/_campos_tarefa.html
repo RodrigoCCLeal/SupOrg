@@ -1,0 +1,17 @@
+      <label>Título
+        <input type="text" name="titulo" value="{{ formulario.get('titulo', '') }}" required>
+      </label>
+      <label>Dificuldade
+        <select name="dificuldade" required>
+          <option value="">Escolha…</option>
+          {% for d in dificuldades %}
+            <option value="{{ d }}" {% if formulario.get('dificuldade') == d %}selected{% endif %}>{{ d }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <label>Prazo (opcional)
+        <input type="datetime-local" name="prazo" value="{{ formulario.get('prazo', '') }}">
+      </label>
+      <label>Descrição (opcional)
+        <textarea name="descricao" rows="3">{{ formulario.get('descricao', '') }}</textarea>
+      </label>
