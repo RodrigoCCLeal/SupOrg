@@ -27,7 +27,7 @@
     <h2>Eventos de hoje</h2>
     {% if tela.eventos %}
       <ul class="lista">
-        {% for e in tela.eventos %}{{ item_evento(e, acoes=False) }}{% endfor %}
+        {% for e in tela.eventos %}{{ item_evento(e, acoes=False, voltar="inicio") }}{% endfor %}
       </ul>
     {% else %}
       <p class="vazio">Nenhum Evento hoje.</p>

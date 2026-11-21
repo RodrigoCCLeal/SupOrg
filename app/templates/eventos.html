@@ -20,6 +20,9 @@
     <h2>Novo Evento</h2>
     <form method="post" action="{{ url_for('criar_evento') }}" class="formulario">
       {% include "_campos_evento.html" %}
+      <label>XP ao marcar Presença (opcional)
+        <input type="number" name="xp" min="1" step="1" value="{{ formulario.get('xp', '') }}">
+      </label>
       <button type="submit">Criar Evento</button>
     </form>
   </section>

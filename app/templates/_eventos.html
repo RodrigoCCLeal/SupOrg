@@ -6,22 +6,43 @@
   {%- endif -%}
 {% endmacro %}
 
-{% macro item_evento(e, acoes=True) %}
+{% macro botoes_presenca(e, voltar) %}
+  {% if e.presenca_aberta %}
+    {% if e.presenca %}
+      <form method="post" action="{{ url_for('desmarcar_presenca', id_evento=e.id) }}">
+        <input type="hidden" name="voltar" value="{{ voltar }}">
+        <button type="submit" class="secundario">Desmarcar Presença</button>
+      </form>
+    {% else %}
+      <form method="post" action="{{ url_for('marcar_presenca', id_evento=e.id) }}">
+        <input type="hidden" name="voltar" value="{{ voltar }}">
+        <button type="submit">Marcar Presença</button>
+      </form>
+    {% endif %}
+  {% endif %}
+{% endmacro %}
+
+{% macro item_evento(e, acoes=True, voltar="eventos") %}
   <li class="item{% if e.sobreposicao %} item-sobreposicao{% endif %}">
     <div class="item-cabecalho">
       <strong class="item-titulo">{{ e.titulo }}</strong>
+      {% if e.xp %}<span class="selo">{{ e.xp }} XP</span>{% endif %}
+      {% if e.presenca %}<span class="selo selo-concluida">Presente</span>{% endif %}
       {% if e.sobreposicao %}<span class="selo selo-sobreposicao" title="Este Evento ocupa o mesmo horário de outro Evento">Sobreposição</span>{% endif %}
     </div>
     <p class="prazo">{{ horario_evento(e) }}</p>
     {% if e.descricao %}<p class="descricao">{{ e.descricao }}</p>{% endif %}
     {% if acoes %}
       <div class="acoes">
+        {{ botoes_presenca(e, voltar) }}
         <a href="{{ url_for('editar_evento', id_evento=e.id) }}">Editar</a>
         <form method="post" action="{{ url_for('apagar_evento', id_evento=e.id) }}"
               onsubmit="return confirm('Apagar este Evento?');">
           <button type="submit" class="perigo">Apagar</button>
         </form>
       </div>
+    {% elif e.presenca_aberta %}
+      <div class="acoes">{{ botoes_presenca(e, voltar) }}</div>
     {% endif %}
   </li>
 {% endmacro %}

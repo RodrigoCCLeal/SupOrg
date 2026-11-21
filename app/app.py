@@ -210,11 +210,20 @@ def create_app(caminho_dados=CAMINHO_DADOS):
             request.form.get("descricao", ""),
         )
 
+    def ler_xp(texto):
+        texto = (texto or "").strip()
+        if not texto:
+            return None
+        try:
+            return int(texto)
+        except ValueError:
+            raise RegraViolada("XP inválido: informe um número inteiro positivo.")
+
     def tela_eventos(erro=None, formulario=None, status=200):
         momento = agora()
         org = carregar(momento)
         hoje = momento.date()
-        grupos = org.eventos_por_dia()
+        grupos = org.eventos_por_dia(agora=momento)
         html = render_template(
             "eventos.html",
             proximos=[g for g in grupos if g["dia"] >= hoje],
@@ -233,7 +242,7 @@ def create_app(caminho_dados=CAMINHO_DADOS):
     def criar_evento():
         org = carregar(agora())
         try:
-            org.criar_evento(*ler_evento())
+            org.criar_evento(*ler_evento(), xp=ler_xp(request.form.get("xp")))
         except RegraViolada as erro:
             return tela_eventos(str(erro), request.form, status=422)
         repositorio.salvar(org.estado)
@@ -279,6 +288,30 @@ def create_app(caminho_dados=CAMINHO_DADOS):
             return tela_eventos(str(erro), status=422)
         repositorio.salvar(org.estado)
         return redirect(url_for("eventos"))
+
+    # Telas para as quais uma ação de Presença pode voltar (campo `voltar`).
+    TELAS_DE_RETORNO_EVENTO = {"inicio": tela_inicio, "eventos": tela_eventos}
+
+    def acao_presenca(id_evento, acao):
+        voltar = request.form.get("voltar", "eventos")
+        if voltar not in TELAS_DE_RETORNO_EVENTO:
+            voltar = "eventos"
+        momento = agora()
+        org = carregar(momento)
+        try:
+            acao(org, id_evento, momento)
+        except RegraViolada as erro:
+            return TELAS_DE_RETORNO_EVENTO[voltar](str(erro), status=422)
+        repositorio.salvar(org.estado)
+        return redirect(url_for(voltar))
+
+    @app.post("/eventos/<id_evento>/presenca")
+    def marcar_presenca(id_evento):
+        return acao_presenca(id_evento, lambda org, i, m: org.marcar_presenca(i, m))
+
+    @app.post("/eventos/<id_evento>/desmarcar-presenca")
+    def desmarcar_presenca(id_evento):
+        return acao_presenca(id_evento, lambda org, i, m: org.desmarcar_presenca(i, m))
 
     def registrar_placeholder(endpoint, url, titulo):
         def tela():

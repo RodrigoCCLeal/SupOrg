@@ -30,6 +30,9 @@ PRAZO_LIMPEZA_CONCLUIDA = timedelta(days=7)
 # A tela inicial mostra as Tarefas que vencem até este intervalo à frente.
 JANELA_TELA_INICIAL = timedelta(days=7)
 
+# Presença é marcável/desmarcável de início até término + este intervalo.
+JANELA_PRESENCA = timedelta(days=7)
+
 
 class RegraViolada(Exception):
     """Ação recusada por uma regra do domínio (mensagem em português)."""
@@ -85,6 +88,10 @@ class Organizador:
             tarefa.setdefault("prazo", None)
             tarefa.setdefault("concluida_em", None)
             tarefa.setdefault("tags", [])
+        # Tolerância a estados gravados antes da issue 05.
+        for evento in self._estado["eventos"]:
+            evento.setdefault("xp", None)
+            evento.setdefault("presente_em", None)
 
     @property
     def estado(self):
@@ -188,8 +195,10 @@ class Organizador:
 
     # ---- Eventos ----------------------------------------------------
 
-    def criar_evento(self, titulo, inicio, termino, descricao=""):
+    def criar_evento(self, titulo, inicio, termino, descricao="", xp=None):
         titulo, descricao = self._validar_evento(titulo, inicio, termino, descricao)
+        if xp is not None and (type(xp) is not int or xp <= 0):
+            raise RegraViolada("O XP do Evento precisa ser um número inteiro positivo.")
         evento = {
             "id": uuid.uuid4().hex,
             "titulo": titulo,
@@ -197,6 +206,8 @@ class Organizador:
             "termino": _para_texto(termino),
             "descricao": descricao,
             "tags": [],
+            "xp": xp,
+            "presente_em": None,
         }
         self._estado["eventos"].append(evento)
         return evento["id"]
@@ -214,8 +225,25 @@ class Organizador:
     def apagar_evento(self, id_evento):
         self._estado["eventos"].remove(self._evento(id_evento))
 
-    def listar_eventos(self):
+    def marcar_presenca(self, id_evento, agora):
+        evento = self._evento(id_evento)
+        self._verificar_janela_presenca(evento, agora)
+        if evento["presente_em"] is not None:
+            raise RegraViolada("A Presença neste Evento já está marcada.")
+        evento["presente_em"] = _para_texto(agora)
+
+    def desmarcar_presenca(self, id_evento, agora):
+        evento = self._evento(id_evento)
+        self._verificar_janela_presenca(evento, agora)
+        if evento["presente_em"] is None:
+            raise RegraViolada("A Presença neste Evento não está marcada.")
+        evento["presente_em"] = None
+
+    def listar_eventos(self, agora=None):
         """Eventos ordenados por início, cada um com `sobreposicao` (bool).
+
+        Cada Evento traz `presenca` (bool). Se `agora` for dado, traz também
+        `presenca_aberta` (bool): se a Presença pode ser marcada/desmarcada.
 
         Sobreposição: intervalos [início, término) que se cruzam com o de
         outro Evento. Eventos encostados (um termina quando o outro começa)
@@ -229,6 +257,9 @@ class Organizador:
                 j != i and ini < outro_fim and outro_ini < fim
                 for j, (outro_ini, outro_fim) in enumerate(intervalos)
             )
+            evento["presenca"] = evento["presente_em"] is not None
+            if agora is not None:
+                evento["presenca_aberta"] = ini <= agora <= fim + JANELA_PRESENCA
         return sorted(eventos, key=lambda e: (_para_data(e["inicio"]), _para_data(e["termino"])))
 
     def obter_evento(self, id_evento):
@@ -237,7 +268,7 @@ class Organizador:
                 return evento
         raise RegraViolada("Evento não encontrado.")
 
-    def eventos_por_dia(self, a_partir_de=None):
+    def eventos_por_dia(self, a_partir_de=None, agora=None):
         """Lista de `{"dia": date, "eventos": [...]}`, em ordem de dia.
 
         Um Evento aparece em cada dia que toca (pelo intervalo [início,
@@ -245,15 +276,15 @@ class Organizador:
         (date) for dado, omite os dias anteriores.
         """
         grupos = {}
-        for evento in self.listar_eventos():
+        for evento in self.listar_eventos(agora):
             for dia in _dias_do_evento(evento):
                 if a_partir_de is None or dia >= a_partir_de:
                     grupos.setdefault(dia, []).append(evento)
         return [{"dia": dia, "eventos": grupos[dia]} for dia in sorted(grupos)]
 
-    def eventos_do_dia(self, dia):
+    def eventos_do_dia(self, dia, agora=None):
         """Eventos que tocam o dia `dia` (date), em ordem de horário."""
-        return [e for e in self.listar_eventos() if dia in _dias_do_evento(e)]
+        return [e for e in self.listar_eventos(agora) if dia in _dias_do_evento(e)]
 
     # ---- Consultas --------------------------------------------------
 
@@ -264,7 +295,7 @@ class Organizador:
         - `proximas`: Tarefas não concluídas com agora <= prazo <= agora + 7 dias.
         Ambas ordenadas por prazo. Tarefas sem prazo não aparecem.
         - `eventos`: Eventos que tocam o dia de hoje, em ordem de horário,
-          com `sobreposicao`.
+          com `sobreposicao`, `presenca` e `presenca_aberta`.
         """
         atrasadas, proximas = [], []
         limite = agora + JANELA_TELA_INICIAL
@@ -282,7 +313,7 @@ class Organizador:
         return {
             "atrasadas": sorted(atrasadas, key=por_prazo),
             "proximas": sorted(proximas, key=por_prazo),
-            "eventos": self.eventos_do_dia(agora.date()),
+            "eventos": self.eventos_do_dia(agora.date(), agora),
         }
 
     def listar_registros_conclusao(self):
@@ -301,6 +332,15 @@ class Organizador:
             if evento["id"] == id_evento:
                 return evento
         raise RegraViolada("Evento não encontrado.")
+
+    @staticmethod
+    def _verificar_janela_presenca(evento, agora):
+        if agora < _para_data(evento["inicio"]):
+            raise RegraViolada("A Presença só pode ser marcada ou desmarcada a partir do início do Evento.")
+        if agora > _para_data(evento["termino"]) + JANELA_PRESENCA:
+            raise RegraViolada(
+                "A Presença só pode ser marcada ou desmarcada até 7 dias após o término do Evento."
+            )
 
     @staticmethod
     def _validar_evento(titulo, inicio, termino, descricao):
