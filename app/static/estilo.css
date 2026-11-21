@@ -247,3 +247,14 @@ button.perigo { background: var(--superficie); color: var(--erro); border: 1px s
 .barra-rotulo { font-weight: 600; }
 .contador { font-size: 1.1rem; }
 .contador strong { font-size: 2.5rem; margin-right: 0.4rem; }
+
+/* ---- XP: saldo e extrato (issue 13) ---- */
+.saldo-xp { margin: 0; font-size: 1.1rem; }
+.saldo-xp strong { font-size: 2.5rem; }
+.saldo-xp.negativo { color: var(--erro); }
+.extrato { border-collapse: collapse; width: 100%; background: var(--superficie); }
+.extrato th, .extrato td { border-bottom: 1px solid var(--borda); padding: 0.45rem 0.75rem; text-align: left; }
+.extrato th { font-size: 0.85rem; color: var(--suave); }
+.extrato .numero { text-align: right; white-space: nowrap; }
+.extrato .ganho { color: #2b8a3e; font-weight: 600; }
+.extrato .gasto { color: var(--erro); font-weight: 600; }

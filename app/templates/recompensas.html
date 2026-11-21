@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+{% block titulo %}Recompensas{% endblock %}
+{% block conteudo %}
+  <h1>Recompensas</h1>
+
+  <section class="cartao">
+    <h2>Saldo</h2>
+    <p class="saldo-xp{% if saldo < 0 %} negativo{% endif %}"><strong>{{ saldo }} XP</strong></p>
+  </section>
+
+  <section>
+    <h2>Extrato de XP</h2>
+    {% if extrato %}
+      <table class="extrato">
+        <thead>
+          <tr><th>Data</th><th>Origem</th><th>Descrição</th><th class="numero">Valor</th><th class="numero">Saldo</th></tr>
+        </thead>
+        <tbody>
+          {% for l in extrato %}
+            <tr>
+              <td>{{ l.data | data_hora }}</td>
+              <td>{{ origens.get(l.origem, l.origem) }}</td>
+              <td>{{ l.descricao }}</td>
+              <td class="numero {{ 'ganho' if l.valor > 0 else 'gasto' }}">{{ l.valor | xp_assinado }}</td>
+              <td class="numero">{{ l.saldo }}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    {% else %}
+      <p class="vazio">Nenhum lançamento de XP ainda.</p>
+    {% endif %}
+  </section>
+{% endblock %}

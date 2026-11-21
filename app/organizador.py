@@ -66,6 +66,20 @@ NOMES_MESES = [
 ]
 MESES_CURTOS = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"]
 
+# Origens de lançamento no extrato de XP -> rótulo para exibição.
+ORIGEM_TAREFA = "tarefa"
+ORIGEM_PRESENCA = "presenca"
+ORIGEM_ATIVIDADE = "atividade"  # issue 14: XP semanal (referência "atividade:<id>:<domingo>")
+ORIGEM_CONQUISTA = "conquista"  # issue 15: +20 XP (referência "conquista:<chave>")
+ORIGEM_RESGATE = "resgate"  # issue 16: -custo (referência "resgate:<id do Resgate>")
+ORIGENS_XP = {
+    ORIGEM_TAREFA: "Tarefa",
+    ORIGEM_PRESENCA: "Presença",
+    ORIGEM_ATIVIDADE: "Atividade",
+    ORIGEM_CONQUISTA: "Conquista",
+    ORIGEM_RESGATE: "Resgate",
+}
+
 
 class RegraViolada(Exception):
     """Ação recusada por uma regra do domínio (mensagem em português)."""
@@ -80,6 +94,7 @@ def estado_vazio():
         "atividades": [],
         "planejamento": {"ocorrencias": [], "tarefas": []},
         "graficos": [],
+        "xp": [],
         "ultimo_processamento": None,
     }
 
@@ -173,6 +188,8 @@ class Organizador:
         self._estado.setdefault("ultimo_processamento", None)
         # Tolerância a estados gravados antes da issue 10.
         self._estado.setdefault("graficos", [])
+        # Tolerância a estados gravados antes da issue 13.
+        self._estado.setdefault("xp", [])
         # Tolerância a estados gravados antes da issue 08.
         planejamento = self._estado.setdefault("planejamento", {})
         planejamento.setdefault("ocorrencias", [])
@@ -262,6 +279,13 @@ class Organizador:
                 "passou mais de 1 mês do prazo."
             )
         tarefa["concluida_em"] = _para_texto(agora)
+        self._lancar_xp(
+            agora,
+            ORIGEM_TAREFA,
+            f"tarefa:{tarefa['id']}",
+            DIFICULDADES[tarefa["dificuldade"]],
+            f"Tarefa concluída: {tarefa['titulo']} ({tarefa['dificuldade']})",
+        )
 
     def desmarcar_tarefa(self, id_tarefa, agora):
         tarefa = self._tarefa(id_tarefa)
@@ -273,6 +297,10 @@ class Organizador:
                 "Não é possível desmarcar: o prazo desta Tarefa já passou."
             )
         tarefa["concluida_em"] = None
+        self._estornar_xp(
+            agora, ORIGEM_TAREFA, f"tarefa:{tarefa['id']}",
+            f"Estorno: Tarefa desmarcada: {tarefa['titulo']}",
+        )
 
     def apagar_tarefa(self, id_tarefa):
         tarefa = self._tarefa(id_tarefa)
@@ -342,6 +370,11 @@ class Organizador:
         if evento["presente_em"] is not None:
             raise RegraViolada("A Presença neste Evento já está marcada.")
         evento["presente_em"] = _para_texto(agora)
+        if evento["xp"]:
+            self._lancar_xp(
+                agora, ORIGEM_PRESENCA, f"presenca:{evento['id']}", evento["xp"],
+                f"Presença no Evento: {evento['titulo']}",
+            )
 
     def desmarcar_presenca(self, id_evento, agora):
         evento = self._evento(id_evento)
@@ -349,6 +382,10 @@ class Organizador:
         if evento["presente_em"] is None:
             raise RegraViolada("A Presença neste Evento não está marcada.")
         evento["presente_em"] = None
+        self._estornar_xp(
+            agora, ORIGEM_PRESENCA, f"presenca:{evento['id']}",
+            f"Estorno: Presença desmarcada: {evento['titulo']}",
+        )
 
     def listar_eventos(self, agora=None):
         """Eventos ordenados por início, cada um com `sobreposicao` (bool).
@@ -1012,6 +1049,61 @@ class Organizador:
             "ocorrencias": self.ocorrencias_do_dia(agora.date(), agora),
             "tarefas_planejadas": self.tarefas_encaixadas_no_dia(agora.date(), agora),
         }
+
+    # ---- XP -----------------------------------------------------------
+    #
+    # Estado: `xp` = lista de lançamentos em ordem de lançamento, cada um
+    # {id, data (ISO), origem (ORIGEM_*), referencia, descricao, valor (int)}.
+    # O saldo é a soma dos valores (pode ficar negativo). Nada é removido:
+    # estornos e ajustes são novos lançamentos. A `referencia` agrupa os
+    # lançamentos de um mesmo fato (ex.: "tarefa:<id>"), e a soma dos
+    # lançamentos de uma referência é o XP que aquele fato vale hoje.
+    #
+    # Para lançar (issues 14, 15, 16), use:
+    # - `_lancar_xp(agora, origem, referencia, valor, descricao)`: ganho ou gasto;
+    # - `_estornar_xp(agora, origem, referencia, descricao)`: zera a referência;
+    # - `_ajustar_xp(agora, origem, referencia, alvo, descricao)`: lança só a
+    #   diferença para a referência passar a valer `alvo` (recálculo de Semana).
+
+    def saldo_xp(self):
+        return sum(lancamento["valor"] for lancamento in self._estado["xp"])
+
+    def extrato_xp(self):
+        """Lançamentos em ordem cronológica, cada um com `saldo` acumulado após ele."""
+        extrato = copy.deepcopy(self._estado["xp"])
+        saldo = 0
+        for lancamento in extrato:
+            saldo += lancamento["valor"]
+            lancamento["saldo"] = saldo
+        return extrato
+
+    def _lancar_xp(self, agora, origem, referencia, valor, descricao):
+        """Acrescenta um lançamento (valor 0 não é lançado). Devolve o id ou None."""
+        if type(valor) is not int:
+            raise ValueError("O valor de um lançamento de XP precisa ser inteiro.")
+        if valor == 0:
+            return None
+        lancamento = {
+            "id": uuid.uuid4().hex,
+            "data": _para_texto(agora),
+            "origem": origem,
+            "referencia": referencia,
+            "descricao": descricao,
+            "valor": valor,
+        }
+        self._estado["xp"].append(lancamento)
+        return lancamento["id"]
+
+    def _xp_da_referencia(self, referencia):
+        return sum(l["valor"] for l in self._estado["xp"] if l["referencia"] == referencia)
+
+    def _ajustar_xp(self, agora, origem, referencia, alvo, descricao):
+        return self._lancar_xp(
+            agora, origem, referencia, alvo - self._xp_da_referencia(referencia), descricao
+        )
+
+    def _estornar_xp(self, agora, origem, referencia, descricao):
+        return self._ajustar_xp(agora, origem, referencia, 0, descricao)
 
     def listar_registros_conclusao(self):
         return copy.deepcopy(self._estado["registros_conclusao"])

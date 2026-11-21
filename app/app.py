@@ -13,6 +13,7 @@ from organizador import (
     DIFICULDADES,
     N_VEZES,
     NOMES_DIAS,
+    ORIGENS_XP,
     PERIODO_ANO,
     PERIODO_MES,
     PERIODO_TUDO,
@@ -42,7 +43,6 @@ NAVEGACAO = [
 
 # Telas ainda não implementadas: endpoint -> (url, título).
 PLACEHOLDERS = {
-    "recompensas": ("/recompensas", "Recompensas"),
     "lista_de_compras": ("/lista-de-compras", "Lista de Compras"),
 }
 
@@ -694,6 +694,22 @@ def create_app(caminho_dados=CAMINHO_DADOS):
     @app.post("/graficos/<id_grafico>/apagar")
     def apagar_grafico(id_grafico):
         return acao_grafico(lambda org: org.apagar_grafico(id_grafico))
+
+    # ---- Recompensas (XP) --------------------------------------------
+
+    @app.template_filter("xp_assinado")
+    def xp_assinado(valor):
+        return f"+{valor}" if valor > 0 else f"−{-valor}" if valor < 0 else "0"
+
+    @app.get("/recompensas")
+    def recompensas():
+        org = carregar(agora())
+        return render_template(
+            "recompensas.html",
+            saldo=org.saldo_xp(),
+            extrato=list(reversed(org.extrato_xp())),
+            origens=ORIGENS_XP,
+        )
 
     def registrar_placeholder(endpoint, url, titulo):
         def tela():
