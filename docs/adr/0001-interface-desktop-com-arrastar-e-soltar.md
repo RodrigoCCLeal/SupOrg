@@ -1,0 +1,3 @@
+# Interface desktop com arrastar e soltar em JS puro, sempre com alternativa por clique
+
+A restrição inicial era uma interface mobile-first. Mudamos para um layout pensado para telas largas (o app continua sendo web, servido pelo Flask e aberto no navegador, não um app instalado), porque o Planejamento da semana depende de uma grade de dias × horas em que o usuário arrasta Ocorrências e Tarefas, e isso é impraticável numa tela de celular. O arrastar e soltar é escrito em JavaScript puro, sem framework; toda ação que pode ser feita arrastando também pode ser feita clicando e escolhendo dia e hora num formulário, de modo que nenhuma funcionalidade depende de arrastar.
