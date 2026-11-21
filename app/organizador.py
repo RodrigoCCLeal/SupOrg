@@ -302,8 +302,9 @@ class Organizador:
 
     # ---- Eventos ----------------------------------------------------
 
-    def criar_evento(self, titulo, inicio, termino, descricao="", xp=None):
+    def criar_evento(self, titulo, inicio, termino, descricao="", xp=None, tags=()):
         titulo, descricao = self._validar_evento(titulo, inicio, termino, descricao)
+        tags = self._validar_tags(TIPO_EVENTO, tags)
         if xp is not None and (type(xp) is not int or xp <= 0):
             raise RegraViolada("O XP do Evento precisa ser um número inteiro positivo.")
         evento = {
@@ -312,16 +313,19 @@ class Organizador:
             "inicio": _para_texto(inicio),
             "termino": _para_texto(termino),
             "descricao": descricao,
-            "tags": [],
+            "tags": tags,
             "xp": xp,
             "presente_em": None,
         }
         self._estado["eventos"].append(evento)
         return evento["id"]
 
-    def editar_evento(self, id_evento, titulo, inicio, termino, descricao=""):
+    def editar_evento(self, id_evento, titulo, inicio, termino, descricao="", tags=None):
+        """Edita o Evento. `tags=None` preserva as Tags; uma lista as substitui."""
         evento = self._evento(id_evento)
         titulo, descricao = self._validar_evento(titulo, inicio, termino, descricao)
+        if tags is not None:
+            evento["tags"] = self._validar_tags(TIPO_EVENTO, tags)
         evento.update(
             titulo=titulo,
             inicio=_para_texto(inicio),
@@ -349,7 +353,7 @@ class Organizador:
     def listar_eventos(self, agora=None):
         """Eventos ordenados por início, cada um com `sobreposicao` (bool).
 
-        Cada Evento traz `presenca` (bool). Se `agora` for dado, traz também
+        Cada Evento traz `presenca` (bool) e `tags_nomes`. Se `agora` for dado, traz também
         `presenca_aberta` (bool): se a Presença pode ser marcada/desmarcada.
 
         Sobreposição: intervalos [início, término) que se cruzam com o de
@@ -365,6 +369,7 @@ class Organizador:
                 for j, (outro_ini, outro_fim) in enumerate(intervalos)
             )
             evento["presenca"] = evento["presente_em"] is not None
+            evento["tags_nomes"] = self._nomes_das_tags(evento["tags"])
             if agora is not None:
                 evento["presenca_aberta"] = ini <= agora <= fim + JANELA_PRESENCA
         return sorted(eventos, key=lambda e: (_para_data(e["inicio"]), _para_data(e["termino"])))
@@ -1084,7 +1089,7 @@ class Organizador:
     # Tipos ainda sem cálculo saem com `forma = "em_breve"`.
 
     _PONTOS_POR_TIPO = {TIPO_TAREFA: "_pontos_tarefa", TIPO_ATIVIDADE: "_pontos_atividade"}
-    _CONTADOR_POR_TIPO = {}
+    _CONTADOR_POR_TIPO = {TIPO_EVENTO: "_contar_presencas"}
 
     def criar_grafico(self, nome, tipo):
         """Cria um Gráfico e a sua Tag (mesmo nome, um único tipo). Devolve o id."""
@@ -1197,7 +1202,11 @@ class Organizador:
         elif g["tipo"] in self._CONTADOR_POR_TIPO:
             resultado["forma"] = "contador"
             contar = getattr(self, self._CONTADOR_POR_TIPO[g["tipo"]])
-            resultado["total"] = contar(id_grafico, faixas[0][1], faixas[-1][2])
+            if periodo == PERIODO_TUDO:
+                inicio, fim = date.min, date.max  # sem barras: conta tudo
+            else:
+                inicio, fim = faixas[0][1], faixas[-1][2]
+            resultado["total"] = contar(id_grafico, inicio, fim)
         else:
             resultado["forma"] = "em_breve"
         return resultado
@@ -1295,6 +1304,16 @@ class Organizador:
             for d in sorted(set(previstas) | feitas):
                 pontos.append((d, previstas.get(d, 0), int(d in feitas)))
         return pontos
+
+    def _contar_presencas(self, id_grafico, inicio, fim):
+        """Presenças em Eventos com a Tag cujo início (dia) está em [inicio, fim]."""
+        return sum(
+            1
+            for evento in self._estado["eventos"]
+            if id_grafico in evento["tags"]
+            and evento["presente_em"] is not None
+            and inicio <= _para_data(evento["inicio"]).date() <= fim
+        )
 
     def _grafico(self, id_grafico):
         for grafico in self._estado["graficos"]:

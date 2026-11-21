@@ -10,3 +10,14 @@
       <label>Descrição (opcional)
         <textarea name="descricao" rows="3">{{ formulario.get('descricao', '') }}</textarea>
       </label>
+      {% if tags_disponiveis %}
+        <fieldset class="tags">
+          <legend>Tags (opcional)</legend>
+          {% for g in tags_disponiveis %}
+            <label class="tag-opcao">
+              <input type="checkbox" name="tags" value="{{ g.id }}" {% if g.id in tags_marcadas %}checked{% endif %}>
+              {{ g.nome }}
+            </label>
+          {% endfor %}
+        </fieldset>
+      {% endif %}

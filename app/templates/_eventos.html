@@ -28,6 +28,7 @@
       <strong class="item-titulo">{{ e.titulo }}</strong>
       {% if e.xp %}<span class="selo">{{ e.xp }} XP</span>{% endif %}
       {% if e.presenca %}<span class="selo selo-concluida">Presente</span>{% endif %}
+      {% for nome in e.tags_nomes %}<span class="selo selo-tag">{{ nome }}</span>{% endfor %}
       {% if e.sobreposicao %}<span class="selo selo-sobreposicao" title="Este Evento ocupa o mesmo horário de outro Evento">Sobreposição</span>{% endif %}
     </div>
     <p class="prazo">{{ horario_evento(e) }}</p>

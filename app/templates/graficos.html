@@ -66,7 +66,7 @@
             {% endfor %}
           </div>
         {% elif g.forma == 'contador' %}
-          <p class="contador"><strong>{{ g.total }}</strong> Presenças</p>
+          <p class="contador"><strong>{{ g.total }}</strong> {{ "Presença" if g.total == 1 else "Presenças" }}</p>
         {% else %}
           <p class="vazio">Gráficos de {{ tipos[g.tipo] }} chegam em breve. A Tag já existe.</p>
         {% endif %}

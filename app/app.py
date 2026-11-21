@@ -17,6 +17,7 @@ from organizador import (
     PERIODO_MES,
     PERIODO_TUDO,
     TIPO_ATIVIDADE,
+    TIPO_EVENTO,
     TIPO_TAREFA,
     TIPOS_GRAFICO,
     Organizador,
@@ -256,6 +257,8 @@ def create_app(caminho_dados=CAMINHO_DADOS):
             hoje=hoje,
             erro=erro,
             formulario=formulario or {},
+            tags_disponiveis=org.listar_graficos(TIPO_EVENTO),
+            tags_marcadas=tags_marcadas(formulario or {}),
         )
         return html, status
 
@@ -267,7 +270,11 @@ def create_app(caminho_dados=CAMINHO_DADOS):
     def criar_evento():
         org = carregar(agora())
         try:
-            org.criar_evento(*ler_evento(), xp=ler_xp(request.form.get("xp")))
+            org.criar_evento(
+                *ler_evento(),
+                xp=ler_xp(request.form.get("xp")),
+                tags=request.form.getlist("tags"),
+            )
         except RegraViolada as erro:
             return tela_eventos(str(erro), request.form, status=422)
         repositorio.salvar(org.estado)
@@ -284,9 +291,15 @@ def create_app(caminho_dados=CAMINHO_DADOS):
                 "inicio": campo_data_hora(evento["inicio"]),
                 "termino": campo_data_hora(evento["termino"]),
                 "descricao": evento["descricao"],
+                "tags": evento["tags"],
             }
         html = render_template(
-            "editar_evento.html", evento=evento, erro=erro, formulario=formulario
+            "editar_evento.html",
+            evento=evento,
+            erro=erro,
+            formulario=formulario,
+            tags_disponiveis=org.listar_graficos(TIPO_EVENTO),
+            tags_marcadas=tags_marcadas(formulario),
         )
         return html, status
 
@@ -298,7 +311,7 @@ def create_app(caminho_dados=CAMINHO_DADOS):
     def salvar_edicao_evento(id_evento):
         org = carregar(agora())
         try:
-            org.editar_evento(id_evento, *ler_evento())
+            org.editar_evento(id_evento, *ler_evento(), tags=request.form.getlist("tags"))
         except RegraViolada as erro:
             return tela_editar_evento(org, id_evento, str(erro), request.form, status=422)
         repositorio.salvar(org.estado)
