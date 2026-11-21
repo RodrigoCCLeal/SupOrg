@@ -4,7 +4,8 @@
    Convenções para o JS: itens arrastáveis têm a classe `encaixavel` e os
    atributos data-tipo ("ocorrencia" | "tarefa"), data-atividade-id /
    data-tarefa-id, data-dia (ISO; vazio na bandeja de "N vezes") e
-   data-dias-possiveis (ISO separados por espaço). Células da grade têm
+   data-dias-possiveis (ISO separados por espaço) e draggable="true"
+   (blocos fixos nunca têm). O script fica em static/arrastar.js. Células da grade têm
    data-dia e data-hora ("HH:00"); a faixa de Tarefas do dia tem só data-dia. #}
 
 {% macro escolha_dia(dias_possiveis, selecionado=None) %}
@@ -30,7 +31,7 @@
 
 {# Ocorrência na bandeja: escolher hora (e dia, em "N vezes"). #}
 {% macro bandeja_ocorrencia(b, semana) %}
-  <li class="item encaixavel" {{ attrs_ocorrencia(b) }}>
+  <li class="item encaixavel" draggable="true" {{ attrs_ocorrencia(b) }}>
     <div class="item-cabecalho">
       <strong class="item-titulo">{{ b.titulo }}</strong>
       <span class="selo">{{ "N vezes" if b.modo == "n_vezes" else "Todos os dias" if b.modo == "todos_os_dias" else "Dias" }}</span>
@@ -48,7 +49,7 @@
 
 {# Ocorrência encaixada na grade: mover (hora; dia em "N vezes") ou devolver. #}
 {% macro encaixada_ocorrencia(o, semana) %}
-  <div class="bloco bloco-encaixado encaixavel{% if o.feita %} bloco-feito{% endif %}" {{ attrs_ocorrencia(o) }} data-hora="{{ o.hora }}">
+  <div class="bloco bloco-encaixado encaixavel{% if o.feita %} bloco-feito{% endif %}" draggable="true" {{ attrs_ocorrencia(o) }} data-hora="{{ o.hora }}">
     <details>
       <summary><span class="bloco-hora">{{ o.hora }}</span> {{ o.titulo }}{% if o.feita %} ✓{% endif %}</summary>
       <form method="post" action="{{ url_for('mover_ocorrencia') }}" class="form-planejamento form-mover-ocorrencia">
@@ -80,7 +81,7 @@
 {% endmacro %}
 
 {% macro encaixada_tarefa(t, dia, dias, semana) %}
-  <div class="bloco bloco-tarefa encaixavel{% if t.concluida %} bloco-feito{% endif %}"
+  <div class="bloco bloco-tarefa encaixavel{% if t.concluida %} bloco-feito{% endif %}" draggable="true"
        data-tipo="tarefa" data-tarefa-id="{{ t.id }}" data-dia="{{ dia.isoformat() }}">
     <details>
       <summary>{{ t.titulo }}{% if t.concluida %} ✓{% endif %}</summary>

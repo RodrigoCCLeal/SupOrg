@@ -445,7 +445,8 @@ def test_tela_planejar_semana_abre_sem_js(cliente):
     html = r.get_data(as_text=True)
     assert r.status_code == 200
     assert "Nadar" in html and "Pagar conta" in html
-    assert "<script" not in html
+    # sem JS a tela funciona pelos formulários; o único script (issue 09) é opcional
+    assert "form-encaixar-ocorrencia" in html and "form-encaixar-tarefa" in html
     assert client.get("/planejar-semana?semana=proxima").status_code == 200
 
 

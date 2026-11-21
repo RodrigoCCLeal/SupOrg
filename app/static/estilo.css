@@ -217,3 +217,9 @@ button.perigo { background: var(--superficie); color: var(--erro); border: 1px s
 .form-planejamento label { display: grid; gap: 0.1rem; }
 .form-planejamento input, .form-planejamento select { font: inherit; padding: 0.2rem 0.3rem; border: 1px solid var(--borda); border-radius: 4px; }
 .dia-fixo { font-weight: 600; padding-bottom: 0.25rem; }
+
+/* Arrastar e soltar (issue 09): só tem efeito com o script ativo. */
+.com-arrastar .encaixavel[draggable="true"] { cursor: grab; }
+.encaixavel.arrastando { opacity: 0.4; }
+.celula.alvo-possivel { background: #f1f8ff; }
+.celula.alvo, .bandeja.alvo { outline: 2px dashed var(--destaque); outline-offset: -2px; }
