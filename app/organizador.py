@@ -400,10 +400,11 @@ class Organizador:
     # última com `desde` <= dia. A primeira versão começa no dia da criação;
     # edições criam uma versão que começa no dia seguinte.
 
-    def criar_atividade(self, titulo, recorrencia, agora, horario=None):
+    def criar_atividade(self, titulo, recorrencia, agora, horario=None, tags=()):
         titulo = self._validar_titulo_atividade(titulo)
         recorrencia = _validar_recorrencia(recorrencia)
         horario = _validar_horario(horario)
+        tags = self._validar_tags(TIPO_ATIVIDADE, tags)
         hoje = agora.date().isoformat()
         atividade = {
             "id": uuid.uuid4().hex,
@@ -411,21 +412,26 @@ class Organizador:
             "criada_em": _para_texto(agora),
             "inicio": hoje,
             "arquivada_em": None,
-            "tags": [],
+            "tags": tags,
             "versoes": [{"desde": hoje, "recorrencia": recorrencia, "horario": horario}],
             "feitas": [],
         }
         self._estado["atividades"].append(atividade)
         return atividade["id"]
 
-    def editar_atividade(self, id_atividade, titulo, recorrencia, horario, agora):
-        """Título muda já; Recorrência e horário valem a partir do dia seguinte."""
+    def editar_atividade(self, id_atividade, titulo, recorrencia, horario, agora, tags=None):
+        """Título e Tags mudam já; Recorrência e horário valem a partir do dia seguinte.
+
+        `tags=None` preserva as Tags; uma lista as substitui.
+        """
         atividade = self._atividade(id_atividade)
         if atividade["arquivada_em"] is not None:
             raise RegraViolada("Esta Atividade está arquivada e não pode ser editada.")
         titulo = self._validar_titulo_atividade(titulo)
         recorrencia = _validar_recorrencia(recorrencia)
         horario = _validar_horario(horario)
+        if tags is not None:
+            tags = self._validar_tags(TIPO_ATIVIDADE, tags)
         amanha = (agora.date() + timedelta(days=1)).isoformat()
         # Descarta edições ainda não vigentes (feitas hoje); a última vence.
         versoes = [v for v in atividade["versoes"] if v["desde"] < amanha] or atividade["versoes"][:1]
@@ -434,6 +440,8 @@ class Organizador:
             versoes.append({"desde": amanha, "recorrencia": recorrencia, "horario": horario})
         atividade["titulo"] = titulo
         atividade["versoes"] = versoes
+        if tags is not None:
+            atividade["tags"] = tags
 
     def arquivar_atividade(self, id_atividade, agora):
         """Para de gerar Ocorrências depois do dia do arquivamento (que ainda conta)."""
@@ -447,7 +455,7 @@ class Organizador:
     def listar_atividades(self, agora=None):
         """Atividades em ordem de criação, com campos derivados.
 
-        - `arquivada` (bool);
+        - `arquivada` (bool); `tags_nomes` (nomes das Tags);
         - `vigente`: versão ({desde, recorrencia, horario}) que vale hoje
           (ou a última, sem `agora`; a primeira, se hoje for antes do início);
         - `agendada`: versão que passa a valer depois de hoje, ou None.
@@ -461,6 +469,7 @@ class Organizador:
         for atividade in atividades:
             versoes = atividade["versoes"]
             atividade["arquivada"] = atividade["arquivada_em"] is not None
+            atividade["tags_nomes"] = self._nomes_das_tags(atividade["tags"])
             if agora is None:
                 atividade["vigente"], atividade["agendada"] = versoes[-1], None
                 continue
@@ -1069,12 +1078,12 @@ class Organizador:
     # Pontos de extensão por tipo:
     # - Barras (Tarefa, Atividade): `_pontos_<tipo>(id_grafico, agora)` devolve
     #   trincas (dia: date, previstas, feitas); a agregação por período é comum.
-    #   Registre o método em `_PONTOS_POR_TIPO` (issue 11: Atividade).
+    #   Registre o método em `_PONTOS_POR_TIPO`.
     # - Contador (Evento): registre em `_CONTADOR_POR_TIPO` um método
     #   `(id_grafico, inicio: date, fim: date) -> int` (issue 12).
     # Tipos ainda sem cálculo saem com `forma = "em_breve"`.
 
-    _PONTOS_POR_TIPO = {TIPO_TAREFA: "_pontos_tarefa"}
+    _PONTOS_POR_TIPO = {TIPO_TAREFA: "_pontos_tarefa", TIPO_ATIVIDADE: "_pontos_atividade"}
     _CONTADOR_POR_TIPO = {}
 
     def criar_grafico(self, nome, tipo):
@@ -1235,6 +1244,56 @@ class Organizador:
                 pontos.append((prazo.date(), 1, int(feita)))
             elif feita:
                 pontos.append((concluida_em.date(), 1, 1))
+        return pontos
+
+    def _pontos_atividade(self, id_grafico, agora):
+        """(dia, previstas, feitas) das Atividades com a Tag.
+
+        Vai do início de cada Atividade até o sábado da Semana de `agora`
+        (Semanas futuras não contam) ou até o dia do arquivamento, seguindo a
+        versão da Recorrência vigente em cada dia. "Todos os dias" e "Dias":
+        uma prevista por dia previsto. "N vezes": em cada trecho da Semana
+        regido por uma mesma versão, as min(N, dias ativos) previstas vão para
+        os dias encaixados no Planejamento (encaixes válidos, até esse limite)
+        e o restante para o sábado (fechamento) da Semana. Feitas contam no
+        dia em que a Ocorrência foi feita.
+        """
+        limite = inicio_da_semana(agora.date()) + timedelta(days=6)
+        pontos = []
+        for atividade in self._estado["atividades"]:
+            if id_grafico not in atividade["tags"]:
+                continue
+            previstas = {}  # date -> quantidade
+            trechos = {}  # (domingo, desde) -> [N, dias ativos, dias encaixados]
+            dia = date.fromisoformat(atividade["inicio"])
+            while dia <= limite:
+                versao = self._versao_no_dia(atividade, dia)
+                if versao is None:
+                    break  # depois do arquivamento
+                if versao["recorrencia"]["modo"] == N_VEZES:
+                    chave = (inicio_da_semana(dia), versao["desde"])
+                    trecho = trechos.setdefault(chave, [versao["recorrencia"]["n"], 0, []])
+                    trecho[1] += 1
+                    if self._hora_encaixada(atividade, dia) is not None:
+                        trecho[2].append(dia)
+                elif self._dia_previsto(atividade, dia):
+                    previstas[dia] = previstas.get(dia, 0) + 1
+                dia += timedelta(days=1)
+            for (domingo, _), (n, ativos, encaixados) in trechos.items():
+                total = min(n, ativos)
+                for d in encaixados[:total]:
+                    previstas[d] = previstas.get(d, 0) + 1
+                resto = total - min(total, len(encaixados))
+                if resto:
+                    sabado = domingo + timedelta(days=6)
+                    previstas[sabado] = previstas.get(sabado, 0) + resto
+            feitas = {
+                d
+                for d in map(date.fromisoformat, atividade["feitas"])
+                if self._dia_previsto(atividade, d)
+            }
+            for d in sorted(set(previstas) | feitas):
+                pontos.append((d, previstas.get(d, 0), int(d in feitas)))
         return pontos
 
     def _grafico(self, id_grafico):

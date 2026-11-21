@@ -16,6 +16,7 @@ from organizador import (
     PERIODO_ANO,
     PERIODO_MES,
     PERIODO_TUDO,
+    TIPO_ATIVIDADE,
     TIPO_TAREFA,
     TIPOS_GRAFICO,
     Organizador,
@@ -367,15 +368,22 @@ def create_app(caminho_dados=CAMINHO_DADOS):
     def formulario_atividade(formulario):
         """Dicionário para os campos do formulário (aceita request.form)."""
         if formulario is None:
-            return {"modo": "todos_os_dias", "n": "", "dias": [], "titulo": "", "horario": ""}
+            return {"modo": "todos_os_dias", "n": "", "dias": [], "titulo": "", "horario": "", "tags": []}
         if hasattr(formulario, "getlist"):
             dados = formulario.to_dict()
             dados["dias"] = formulario.getlist("dias")
+            dados["tags"] = formulario.getlist("tags")
             return dados
         return formulario
 
-    def contexto_atividade(formulario):
-        return {"formulario": formulario_atividade(formulario), "nomes_dias": NOMES_DIAS}
+    def contexto_atividade(org, formulario):
+        formulario = formulario_atividade(formulario)
+        return {
+            "formulario": formulario,
+            "nomes_dias": NOMES_DIAS,
+            "tags_disponiveis": org.listar_graficos(TIPO_ATIVIDADE),
+            "tags_marcadas": formulario.get("tags", []),
+        }
 
     def tela_atividades(erro=None, formulario=None, status=200):
         momento = agora()
@@ -386,7 +394,7 @@ def create_app(caminho_dados=CAMINHO_DADOS):
             ativas=[a for a in atividades if not a["arquivada"]],
             arquivadas=[a for a in atividades if a["arquivada"]],
             erro=erro,
-            **contexto_atividade(formulario),
+            **contexto_atividade(org, formulario),
         )
         return html, status
 
@@ -400,7 +408,9 @@ def create_app(caminho_dados=CAMINHO_DADOS):
         org = carregar(momento)
         try:
             titulo, recorrencia, horario = ler_atividade()
-            org.criar_atividade(titulo, recorrencia, momento, horario=horario)
+            org.criar_atividade(
+                titulo, recorrencia, momento, horario=horario, tags=request.form.getlist("tags")
+            )
         except RegraViolada as erro:
             return tela_atividades(str(erro), request.form, status=422)
         repositorio.salvar(org.estado)
@@ -420,12 +430,13 @@ def create_app(caminho_dados=CAMINHO_DADOS):
                 "n": str(rec.get("n", "")),
                 "dias": [str(d) for d in rec.get("dias", [])],
                 "horario": versao["horario"] or "",
+                "tags": atividade["tags"],
             }
         html = render_template(
             "editar_atividade.html",
             atividade=atividade,
             erro=erro,
-            **contexto_atividade(formulario),
+            **contexto_atividade(org, formulario),
         )
         return html, status
 
@@ -440,7 +451,10 @@ def create_app(caminho_dados=CAMINHO_DADOS):
         org = carregar(momento)
         try:
             titulo, recorrencia, horario = ler_atividade()
-            org.editar_atividade(id_atividade, titulo, recorrencia, horario, momento)
+            org.editar_atividade(
+                id_atividade, titulo, recorrencia, horario, momento,
+                tags=request.form.getlist("tags"),
+            )
         except RegraViolada as erro:
             return tela_editar_atividade(
                 org, momento, id_atividade, str(erro), request.form, status=422

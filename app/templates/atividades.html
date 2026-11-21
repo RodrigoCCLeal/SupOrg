@@ -26,6 +26,7 @@
             <div class="item-cabecalho">
               <strong class="item-titulo">{{ a.titulo }}</strong>
               <span class="selo">{{ resumo(a.vigente) }}</span>
+              {% for nome in a.tags_nomes %}<span class="selo selo-tag">{{ nome }}</span>{% endfor %}
             </div>
             {% if a.agendada %}
               <p class="prazo">A partir de {{ a.agendada.desde[8:10] }}/{{ a.agendada.desde[5:7] }}: {{ resumo(a.agendada) }}</p>
@@ -70,6 +71,7 @@
             <div class="item-cabecalho">
               <strong class="item-titulo">{{ a.titulo }}</strong>
               <span class="selo">{{ resumo(a.vigente) }}</span>
+              {% for nome in a.tags_nomes %}<span class="selo selo-tag">{{ nome }}</span>{% endfor %}
             </div>
             <p class="prazo">Arquivada em {{ a.arquivada_em | data_hora }}</p>
           </li>
