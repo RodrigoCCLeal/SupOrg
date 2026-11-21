@@ -136,6 +136,17 @@ def inicio_da_semana(dia):
     return dia - timedelta(days=numero_do_dia(dia))
 
 
+def xp_semanal(feitas, previstas):
+    """round(100 × feitas ÷ previstas), meia unidade para cima (12,5 -> 13).
+
+    Usa só inteiros (sem `round`, que arredonda para o par). Previstas = 0 -> 0.
+    """
+    if previstas <= 0:
+        return 0
+    feitas = max(0, min(feitas, previstas))
+    return (200 * feitas + previstas) // (2 * previstas)
+
+
 def descrever_recorrencia(recorrencia):
     """Texto curto da Recorrência, para exibição."""
     modo = recorrencia["modo"]
@@ -233,6 +244,10 @@ class Organizador:
             restantes.append(tarefa)
         self._estado["tarefas"] = restantes
         self._limpar_encaixes_de_tarefas()
+        anterior = self.ultimo_processamento()
+        if anterior is None or agora > anterior:
+            for domingo in self._semanas_a_fechar(anterior, agora):
+                self._fechar_semana(domingo, agora)
         self._estado["ultimo_processamento"] = _para_texto(agora)
 
     def ultimo_processamento(self):
@@ -613,6 +628,7 @@ class Organizador:
                     f"O limite de {n} Ocorrência(s) feita(s) nesta Semana já foi atingido."
                 )
         atividade["feitas"] = sorted(atividade["feitas"] + [texto])
+        self._recalcular_semana_fechada(atividade, dia, agora)
 
     def desmarcar_ocorrencia(self, id_atividade, dia, agora):
         atividade = self._atividade(id_atividade)
@@ -621,6 +637,7 @@ class Organizador:
         if texto not in atividade["feitas"]:
             raise RegraViolada("Esta Ocorrência não está marcada como feita.")
         atividade["feitas"] = [d for d in atividade["feitas"] if d != texto]
+        self._recalcular_semana_fechada(atividade, dia, agora)
 
     def ocorrencias_feitas(self, id_atividade):
         """Datas ISO das Ocorrências feitas, em ordem."""
@@ -718,6 +735,78 @@ class Organizador:
                 if v is not None and v["desde"] == versao["desde"]:
                     total += 1
         return total
+
+    # ---- XP semanal das Atividades ----------------------------------
+    # A Semana (domingo a sábado) fecha ao fim do sábado, isto é, no
+    # domingo seguinte às 00:00. `processar` fecha as Semanas cujo fim
+    # caiu em (último processamento, agora]; no primeiro processamento,
+    # todas desde o início da Atividade mais antiga. Cada Semana fechada
+    # vira a referência "atividade:<id>:<domingo ISO>", ajustada com
+    # `_ajustar_xp` (idempotente). Marcar/desmarcar Ocorrência de uma
+    # Semana já fechada recalcula essa referência.
+
+    def _semanas_a_fechar(self, anterior, agora):
+        """Domingos das Semanas cujo fim está em (anterior, agora]."""
+        fim = inicio_da_semana(agora.date())  # domingo da Semana de agora
+        if anterior is None:
+            inicios = [a["inicio"] for a in self._estado["atividades"]]
+            if not inicios:
+                return []
+            domingo = inicio_da_semana(date.fromisoformat(min(inicios)))
+        else:
+            # Primeira Semana com fim (domingo seguinte 00:00) > anterior.
+            domingo = inicio_da_semana(anterior.date())
+        semanas = []
+        while domingo + timedelta(days=7) <= fim:
+            semanas.append(domingo)
+            domingo += timedelta(days=7)
+        return semanas
+
+    def _fechar_semana(self, domingo, agora):
+        for atividade in self._estado["atividades"]:
+            self._ajustar_xp_semanal(atividade, domingo, agora)
+
+    def _semana_fechada(self, domingo):
+        """Se `processar` já passou do fim da Semana que começa em `domingo`."""
+        ultimo = self.ultimo_processamento()
+        fim = datetime.combine(domingo + timedelta(days=7), time(0, 0))
+        return ultimo is not None and ultimo >= fim
+
+    def _recalcular_semana_fechada(self, atividade, dia, agora):
+        domingo = inicio_da_semana(dia)
+        if self._semana_fechada(domingo):
+            self._ajustar_xp_semanal(atividade, domingo, agora)
+
+    def _resultado_semana(self, atividade, domingo):
+        """{feitas, previstas, xp} da Atividade na Semana, ou None se não lança XP.
+
+        Não lança: arquivada até o sábado da Semana, ou previstas = 0.
+        """
+        sabado = domingo + timedelta(days=6)
+        arquivada_em = _para_data(atividade["arquivada_em"])
+        if arquivada_em is not None and arquivada_em.date() <= sabado:
+            return None
+        previstas = self.previstas_na_semana(atividade["id"], domingo)
+        if previstas == 0:
+            return None
+        feitas = self._feitas_na_semana(atividade, domingo)
+        return {"feitas": feitas, "previstas": previstas, "xp": xp_semanal(feitas, previstas)}
+
+    def _ajustar_xp_semanal(self, atividade, domingo, agora):
+        referencia = f"atividade:{atividade['id']}:{domingo.isoformat()}"
+        resultado = self._resultado_semana(atividade, domingo)
+        alvo = resultado["xp"] if resultado else 0
+        detalhe = f"{resultado['feitas']}/{resultado['previstas']}" if resultado else "0"
+        ja_lancado = any(l["referencia"] == referencia for l in self._estado["xp"])
+        prefixo = "Recálculo do XP semanal" if ja_lancado else "XP semanal"
+        self._ajustar_xp(
+            agora,
+            ORIGEM_ATIVIDADE,
+            referencia,
+            alvo,
+            f"{prefixo}: {atividade['titulo']} "
+            f"(Semana de {domingo:%d/%m/%Y}, {detalhe})",
+        )
 
     def _atividade(self, id_atividade):
         for atividade in self._estado["atividades"]:
