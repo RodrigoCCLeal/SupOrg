@@ -1,0 +1,92 @@
+{% extends "base.html" %}
+{% block titulo %}Gráficos{% endblock %}
+{% block conteudo %}
+  <h1>Gráficos</h1>
+
+  {% if erro %}<p class="erro" role="alert">{{ erro }}</p>{% endif %}
+
+  <section class="cartao">
+    <h2>Novo Gráfico</h2>
+    <form method="post" action="{{ url_for('criar_grafico') }}" class="formulario formulario-linha">
+      <label>Nome
+        <input type="text" name="nome" value="{{ formulario.get('nome', '') }}" required>
+      </label>
+      <label>Tipo
+        <select name="tipo" required>
+          <option value="">Escolha…</option>
+          {% for valor, rotulo in tipos.items() %}
+            <option value="{{ valor }}" {% if formulario.get('tipo') == valor %}selected{% endif %}>{{ rotulo }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <button type="submit">Criar Gráfico</button>
+    </form>
+    <p class="dica">Criar um Gráfico cria uma Tag de mesmo nome, aplicável só a itens do tipo escolhido.</p>
+  </section>
+
+  <form method="get" action="{{ url_for('graficos') }}" class="periodo">
+    <div class="abas">
+      <a href="{{ url_for('graficos', periodo='mes') }}" {% if periodo == 'mes' %}class="ativo"{% endif %}>Mês</a>
+      <a href="{{ url_for('graficos', periodo='ano') }}" {% if periodo == 'ano' %}class="ativo"{% endif %}>Ano</a>
+      <a href="{{ url_for('graficos', periodo='all') }}" {% if periodo == 'all' %}class="ativo"{% endif %}>All-Time</a>
+    </div>
+    <input type="hidden" name="periodo" value="{{ periodo }}">
+    {% if anterior %}<a href="{{ url_for('graficos', **anterior) }}" aria-label="Período anterior">‹ anterior</a>{% endif %}
+    {% if periodo == 'mes' %}
+      <input type="month" name="mes" value="{{ '%04d-%02d' % (ano, mes) }}">
+      <button type="submit" class="secundario">Ver</button>
+    {% elif periodo == 'ano' %}
+      <input type="number" name="ano" value="{{ ano }}" min="1" max="9999" class="campo-ano">
+      <button type="submit" class="secundario">Ver</button>
+    {% endif %}
+    {% if seguinte %}<a href="{{ url_for('graficos', **seguinte) }}" aria-label="Período seguinte">seguinte ›</a>{% endif %}
+  </form>
+
+  {% if graficos %}
+    {% for g in graficos %}
+      <section class="cartao grafico">
+        <div class="item-cabecalho">
+          <h2>{{ g.nome }}</h2>
+          <span class="selo">{{ tipos[g.tipo] }}</span>
+          <span class="grafico-periodo">{{ g.titulo_periodo }}</span>
+        </div>
+
+        {% if g.forma == 'barras' %}
+          <div class="barras barras-{{ g.periodo }}" role="list">
+            {% for b in g.barras %}
+              <div class="barra{% if not b.previstas %} barra-vazia{% endif %}" role="listitem"
+                   title="{{ b.rotulo }}: {% if b.previstas %}{{ b.porcentagem }}% · {% endif %}{{ b.feitas }} de {{ b.previstas }}">
+                <span class="barra-porcentagem">{% if b.previstas %}{{ b.porcentagem }}%{% endif %}</span>
+                <div class="barra-trilho">
+                  <div class="barra-preenchida" style="height: {{ b.porcentagem or 0 }}%"></div>
+                </div>
+                <span class="barra-contagem">{{ b.feitas }} de {{ b.previstas }}</span>
+                <span class="barra-rotulo">{{ b.rotulo }}</span>
+              </div>
+            {% endfor %}
+          </div>
+        {% elif g.forma == 'contador' %}
+          <p class="contador"><strong>{{ g.total }}</strong> Presenças</p>
+        {% else %}
+          <p class="vazio">Gráficos de {{ tipos[g.tipo] }} chegam em breve. A Tag já existe.</p>
+        {% endif %}
+
+        <div class="acoes">
+          <form method="post" action="{{ url_for('renomear_grafico', id_grafico=g.id) }}" class="formulario-linha">
+            <input type="hidden" name="periodo" value="{{ periodo }}">
+            {% if periodo == 'mes' %}<input type="hidden" name="mes" value="{{ '%04d-%02d' % (ano, mes) }}">{% endif %}
+            {% if periodo == 'ano' %}<input type="hidden" name="ano" value="{{ ano }}">{% endif %}
+            <input type="text" name="nome" value="{{ g.nome }}" required aria-label="Novo nome">
+            <button type="submit" class="secundario">Renomear</button>
+          </form>
+          <form method="post" action="{{ url_for('apagar_grafico', id_grafico=g.id) }}"
+                onsubmit="return confirm('Apagar este Gráfico? A Tag será removida de todos os itens.');">
+            <button type="submit" class="perigo">Apagar</button>
+          </form>
+        </div>
+      </section>
+    {% endfor %}
+  {% else %}
+    <p class="vazio">Nenhum Gráfico ainda.</p>
+  {% endif %}
+{% endblock %}

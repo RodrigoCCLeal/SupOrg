@@ -24,6 +24,7 @@
               <span class="selo">{{ t.dificuldade }}</span>
               {% if t.atrasada %}<span class="selo selo-atrasada">Atrasada</span>{% endif %}
               {% if t.concluida %}<span class="selo selo-concluida">Concluída em {{ t.concluida_em | data_hora }}</span>{% endif %}
+              {% for nome in t.tags_nomes %}<span class="selo selo-tag">{{ nome }}</span>{% endfor %}
             </div>
             {% if t.prazo %}<p class="prazo">Prazo: {{ t.prazo | data_hora }}</p>{% endif %}
             {% if t.descricao %}<p class="descricao">{{ t.descricao }}</p>{% endif %}

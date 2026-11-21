@@ -46,6 +46,26 @@ MODOS_RECORRENCIA = (TODOS_OS_DIAS, N_VEZES, DIAS)
 # Dias da semana na numeração da Recorrência "Dias": 0 = domingo ... 6 = sábado.
 NOMES_DIAS = ["dom", "seg", "ter", "qua", "qui", "sex", "sáb"]
 
+# Tipos de Gráfico (e da sua Tag) -> rótulo para exibição.
+TIPO_TAREFA = "tarefa"
+TIPO_ATIVIDADE = "atividade"
+TIPO_EVENTO = "evento"
+TIPOS_GRAFICO = {TIPO_EVENTO: "Evento", TIPO_TAREFA: "Tarefa", TIPO_ATIVIDADE: "Atividade"}
+# Coleção do estado onde moram os itens de cada tipo (todos têm `tags`).
+COLECAO_POR_TIPO = {TIPO_TAREFA: "tarefas", TIPO_ATIVIDADE: "atividades", TIPO_EVENTO: "eventos"}
+PLURAL_TIPO = {TIPO_TAREFA: "Tarefas", TIPO_ATIVIDADE: "Atividades", TIPO_EVENTO: "Eventos"}
+
+# Períodos de um Gráfico.
+PERIODO_MES = "mes"
+PERIODO_ANO = "ano"
+PERIODO_TUDO = "all_time"
+PERIODOS = (PERIODO_MES, PERIODO_ANO, PERIODO_TUDO)
+NOMES_MESES = [
+    "Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho",
+    "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro",
+]
+MESES_CURTOS = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"]
+
 
 class RegraViolada(Exception):
     """Ação recusada por uma regra do domínio (mensagem em português)."""
@@ -59,6 +79,7 @@ def estado_vazio():
         "eventos": [],
         "atividades": [],
         "planejamento": {"ocorrencias": [], "tarefas": []},
+        "graficos": [],
         "ultimo_processamento": None,
     }
 
@@ -150,6 +171,8 @@ class Organizador:
         self._estado.setdefault("eventos", [])
         self._estado.setdefault("atividades", [])
         self._estado.setdefault("ultimo_processamento", None)
+        # Tolerância a estados gravados antes da issue 10.
+        self._estado.setdefault("graficos", [])
         # Tolerância a estados gravados antes da issue 08.
         planejamento = self._estado.setdefault("planejamento", {})
         planejamento.setdefault("ocorrencias", [])
@@ -166,6 +189,9 @@ class Organizador:
         # Tolerância a estados gravados antes da issue 07.
         for atividade in self._estado["atividades"]:
             atividade.setdefault("feitas", [])
+            atividade.setdefault("tags", [])
+        for evento in self._estado["eventos"]:
+            evento.setdefault("tags", [])
 
     @property
     def estado(self):
@@ -197,8 +223,9 @@ class Organizador:
 
     # ---- Tarefas ----------------------------------------------------
 
-    def criar_tarefa(self, titulo, dificuldade, descricao="", prazo=None):
+    def criar_tarefa(self, titulo, dificuldade, descricao="", prazo=None, tags=()):
         titulo, descricao = self._validar_tarefa(titulo, dificuldade, descricao)
+        tags = self._validar_tags(TIPO_TAREFA, tags)
         tarefa = {
             "id": uuid.uuid4().hex,
             "titulo": titulo,
@@ -206,14 +233,17 @@ class Organizador:
             "descricao": descricao,
             "prazo": _para_texto(prazo),
             "concluida_em": None,
-            "tags": [],
+            "tags": tags,
         }
         self._estado["tarefas"].append(tarefa)
         return tarefa["id"]
 
-    def editar_tarefa(self, id_tarefa, titulo, dificuldade, descricao="", prazo=None):
+    def editar_tarefa(self, id_tarefa, titulo, dificuldade, descricao="", prazo=None, tags=None):
+        """Edita a Tarefa. `tags=None` preserva as Tags; uma lista as substitui."""
         tarefa = self._tarefa(id_tarefa)
         titulo, descricao = self._validar_tarefa(titulo, dificuldade, descricao)
+        if tags is not None:
+            tarefa["tags"] = self._validar_tags(TIPO_TAREFA, tags)
         tarefa.update(
             titulo=titulo,
             dificuldade=dificuldade,
@@ -252,10 +282,11 @@ class Organizador:
         self._limpar_encaixes_de_tarefas()
 
     def listar_tarefas(self, agora=None):
-        """Tarefas existentes, com `concluida` e, se `agora` for dado, `atrasada`."""
+        """Tarefas existentes, com `concluida`, `tags_nomes` e, se `agora` for dado, `atrasada`."""
         tarefas = copy.deepcopy(self._estado["tarefas"])
         for tarefa in tarefas:
             tarefa["concluida"] = tarefa["concluida_em"] is not None
+            tarefa["tags_nomes"] = self._nomes_das_tags(tarefa["tags"])
             if agora is not None:
                 prazo = _para_data(tarefa["prazo"])
                 tarefa["atrasada"] = (
@@ -1028,3 +1059,221 @@ class Organizador:
                 "tags": list(tarefa.get("tags", [])),
             }
         )
+
+    # ---- Tags e Gráficos --------------------------------------------
+    #
+    # Estado: `graficos` = [{id, nome, tipo}] em ordem de criação. A Tag de
+    # um Gráfico é o próprio Gráfico: itens e Registros guardam em `tags` os
+    # ids dos Gráficos (renomear não toca nos itens; apagar remove o id).
+    #
+    # Pontos de extensão por tipo:
+    # - Barras (Tarefa, Atividade): `_pontos_<tipo>(id_grafico, agora)` devolve
+    #   trincas (dia: date, previstas, feitas); a agregação por período é comum.
+    #   Registre o método em `_PONTOS_POR_TIPO` (issue 11: Atividade).
+    # - Contador (Evento): registre em `_CONTADOR_POR_TIPO` um método
+    #   `(id_grafico, inicio: date, fim: date) -> int` (issue 12).
+    # Tipos ainda sem cálculo saem com `forma = "em_breve"`.
+
+    _PONTOS_POR_TIPO = {TIPO_TAREFA: "_pontos_tarefa"}
+    _CONTADOR_POR_TIPO = {}
+
+    def criar_grafico(self, nome, tipo):
+        """Cria um Gráfico e a sua Tag (mesmo nome, um único tipo). Devolve o id."""
+        nome = self._validar_nome_grafico(nome)
+        if not isinstance(tipo, str) or tipo not in TIPOS_GRAFICO:
+            raise RegraViolada("Escolha um único tipo para o Gráfico: Evento, Tarefa ou Atividade.")
+        grafico = {"id": uuid.uuid4().hex, "nome": nome, "tipo": tipo}
+        self._estado["graficos"].append(grafico)
+        return grafico["id"]
+
+    def renomear_grafico(self, id_grafico, nome):
+        grafico = self._grafico(id_grafico)
+        grafico["nome"] = self._validar_nome_grafico(nome, ignorar=id_grafico)
+
+    def apagar_grafico(self, id_grafico):
+        """Apaga o Gráfico e remove a sua Tag de todos os itens e Registros."""
+        grafico = self._grafico(id_grafico)
+        self._estado["graficos"].remove(grafico)
+        itens = [
+            *self._estado["tarefas"],
+            *self._estado["atividades"],
+            *self._estado["eventos"],
+            *self._estado["registros_conclusao"],
+        ]
+        for item in itens:
+            if id_grafico in item.get("tags", []):
+                item["tags"] = [t for t in item["tags"] if t != id_grafico]
+
+    def listar_graficos(self, tipo=None):
+        """Gráficos (= Tags) em ordem de criação: {id, nome, tipo}; filtra por `tipo`."""
+        return [
+            dict(g) for g in self._estado["graficos"] if tipo is None or g["tipo"] == tipo
+        ]
+
+    def obter_grafico(self, id_grafico):
+        return dict(self._grafico(id_grafico))
+
+    def aplicar_tag(self, id_grafico, id_item):
+        """Aplica a Tag ao item do tipo do Gráfico (idempotente)."""
+        grafico = self._grafico(id_grafico)
+        item = self._item_do_tipo(grafico["tipo"], id_item)
+        if id_grafico not in item["tags"]:
+            item["tags"].append(id_grafico)
+
+    def remover_tag(self, id_grafico, id_item):
+        grafico = self._grafico(id_grafico)
+        item = self._item_do_tipo(grafico["tipo"], id_item)
+        item["tags"] = [t for t in item["tags"] if t != id_grafico]
+
+    def grafico(self, id_grafico, periodo, agora, ano=None, mes=None):
+        """Gráfico de uma Tag num período.
+
+        `periodo`: PERIODO_MES (barras por dia de `mes`/`ano`), PERIODO_ANO
+        (barras por mês de `ano`) ou PERIODO_TUDO (barras por ano, do primeiro
+        registro até o ano de `agora`). `ano`/`mes` ausentes = os de `agora`.
+
+        Devolve {id, nome, tipo, periodo, ano, mes, titulo_periodo, forma,
+        barras, total}. `forma` é "barras" (barras = [{rotulo, inicio, fim,
+        feitas, previstas, porcentagem}], porcentagem None se previstas = 0),
+        "contador" (total = int) ou "em_breve" (tipo ainda sem cálculo).
+        """
+        g = self._grafico(id_grafico)
+        hoje = agora.date()
+        ano = hoje.year if ano is None else ano
+        mes = hoje.month if mes is None else mes
+        if periodo not in PERIODOS:
+            raise RegraViolada('Período inválido: escolha "Mês", "Ano" ou "All-Time".')
+        if type(ano) is not int or not 1 <= ano <= 9999 or type(mes) is not int or not 1 <= mes <= 12:
+            raise RegraViolada("Mês ou ano inválido.")
+
+        resultado = {
+            "id": g["id"],
+            "nome": g["nome"],
+            "tipo": g["tipo"],
+            "periodo": periodo,
+            "ano": ano,
+            "mes": mes,
+            "barras": [],
+            "total": None,
+        }
+        pontos = None
+        if g["tipo"] in self._PONTOS_POR_TIPO:
+            pontos = getattr(self, self._PONTOS_POR_TIPO[g["tipo"]])(id_grafico, agora)
+
+        if periodo == PERIODO_MES:
+            resultado["titulo_periodo"] = f"{NOMES_MESES[mes - 1]} de {ano}"
+            ultimo = calendar.monthrange(ano, mes)[1]
+            faixas = [
+                (str(d), date(ano, mes, d), date(ano, mes, d)) for d in range(1, ultimo + 1)
+            ]
+        elif periodo == PERIODO_ANO:
+            resultado["titulo_periodo"] = str(ano)
+            faixas = [
+                (MESES_CURTOS[m - 1], date(ano, m, 1), date(ano, m, calendar.monthrange(ano, m)[1]))
+                for m in range(1, 13)
+            ]
+        else:
+            resultado["titulo_periodo"] = "All-Time"
+            primeiro = min((dia.year for dia, _, _ in pontos or []), default=hoje.year)
+            primeiro = min(primeiro, hoje.year)
+            faixas = [
+                (str(a), date(a, 1, 1), date(a, 12, 31)) for a in range(primeiro, hoje.year + 1)
+            ]
+
+        if pontos is not None:
+            resultado["forma"] = "barras"
+            resultado["barras"] = [
+                self._barra(rotulo, inicio, fim, pontos) for rotulo, inicio, fim in faixas
+            ]
+        elif g["tipo"] in self._CONTADOR_POR_TIPO:
+            resultado["forma"] = "contador"
+            contar = getattr(self, self._CONTADOR_POR_TIPO[g["tipo"]])
+            resultado["total"] = contar(id_grafico, faixas[0][1], faixas[-1][2])
+        else:
+            resultado["forma"] = "em_breve"
+        return resultado
+
+    def graficos(self, periodo, agora, ano=None, mes=None):
+        """Todos os Gráficos do dashboard (ordem de criação) no mesmo período."""
+        return [
+            self.grafico(g["id"], periodo, agora, ano=ano, mes=mes)
+            for g in self._estado["graficos"]
+        ]
+
+    @staticmethod
+    def _barra(rotulo, inicio, fim, pontos):
+        previstas = feitas = 0
+        for dia, p, f in pontos:
+            if inicio <= dia <= fim:
+                previstas += p
+                feitas += f
+        porcentagem = int(100 * feitas / previstas + 0.5) if previstas else None
+        return {
+            "rotulo": rotulo,
+            "inicio": inicio,
+            "fim": fim,
+            "feitas": feitas,
+            "previstas": previstas,
+            "porcentagem": porcentagem,
+        }
+
+    def _pontos_tarefa(self, id_grafico, agora):
+        """(dia, previstas, feitas) de Tarefas existentes e Registros com a Tag.
+
+        Com prazo: prevista no dia do prazo, feita se concluída. Sem prazo:
+        só conta se concluída (prevista e feita no dia da conclusão). Tarefas
+        apagadas manualmente sem conclusão não deixam Registro, logo não contam.
+        """
+        pontos = []
+        for item in [*self._estado["tarefas"], *self._estado["registros_conclusao"]]:
+            if id_grafico not in item.get("tags", []):
+                continue
+            prazo = _para_data(item["prazo"])
+            concluida_em = _para_data(item["concluida_em"])
+            feita = concluida_em is not None
+            if prazo is not None:
+                pontos.append((prazo.date(), 1, int(feita)))
+            elif feita:
+                pontos.append((concluida_em.date(), 1, 1))
+        return pontos
+
+    def _grafico(self, id_grafico):
+        for grafico in self._estado["graficos"]:
+            if grafico["id"] == id_grafico:
+                return grafico
+        raise RegraViolada("Gráfico não encontrado.")
+
+    def _item_do_tipo(self, tipo, id_item):
+        for item in self._estado[COLECAO_POR_TIPO[tipo]]:
+            if item["id"] == id_item:
+                return item
+        raise RegraViolada(
+            f"A Tag só pode ser aplicada a {PLURAL_TIPO[tipo]}: item não encontrado."
+        )
+
+    def _validar_nome_grafico(self, nome, ignorar=None):
+        nome = (nome or "").strip()
+        if not nome:
+            raise RegraViolada("Dê um nome ao Gráfico.")
+        for g in self._estado["graficos"]:
+            if g["id"] != ignorar and g["nome"].casefold() == nome.casefold():
+                raise RegraViolada(f'Já existe um Gráfico chamado "{g["nome"]}".')
+        return nome
+
+    def _validar_tags(self, tipo, ids):
+        """Lista de ids de Gráficos do `tipo`, sem repetição (ordem preservada)."""
+        resultado = []
+        for id_grafico in ids or []:
+            grafico = self._grafico(id_grafico)
+            if grafico["tipo"] != tipo:
+                raise RegraViolada(
+                    f'A Tag "{grafico["nome"]}" é do tipo {TIPOS_GRAFICO[grafico["tipo"]]}: '
+                    f"só pode ser aplicada a {PLURAL_TIPO[grafico['tipo']]}."
+                )
+            if id_grafico not in resultado:
+                resultado.append(id_grafico)
+        return resultado
+
+    def _nomes_das_tags(self, ids):
+        nomes = {g["id"]: g["nome"] for g in self._estado["graficos"]}
+        return [nomes[i] for i in ids if i in nomes]

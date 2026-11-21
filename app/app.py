@@ -13,6 +13,11 @@ from organizador import (
     DIFICULDADES,
     N_VEZES,
     NOMES_DIAS,
+    PERIODO_ANO,
+    PERIODO_MES,
+    PERIODO_TUDO,
+    TIPO_TAREFA,
+    TIPOS_GRAFICO,
     Organizador,
     RegraViolada,
     descrever_recorrencia,
@@ -35,7 +40,6 @@ NAVEGACAO = [
 
 # Telas ainda não implementadas: endpoint -> (url, título).
 PLACEHOLDERS = {
-    "graficos": ("/graficos", "Gráficos"),
     "recompensas": ("/recompensas", "Recompensas"),
     "lista_de_compras": ("/lista-de-compras", "Lista de Compras"),
 }
@@ -106,15 +110,23 @@ def create_app(caminho_dados=CAMINHO_DADOS):
     def inicio():
         return tela_inicio()
 
+    def tags_marcadas(formulario):
+        if hasattr(formulario, "getlist"):
+            return formulario.getlist("tags")
+        return formulario.get("tags", [])
+
     def tela_tarefas(erro=None, formulario=None, status=200):
         momento = agora()
         org = carregar(momento)
+        formulario = formulario or {}
         html = render_template(
             "tarefas.html",
             tarefas=org.listar_tarefas(momento),
             dificuldades=list(DIFICULDADES),
+            tags_disponiveis=org.listar_graficos(TIPO_TAREFA),
+            tags_marcadas=tags_marcadas(formulario),
             erro=erro,
-            formulario=formulario or {},
+            formulario=formulario,
         )
         return html, status
 
@@ -132,6 +144,7 @@ def create_app(caminho_dados=CAMINHO_DADOS):
                 request.form.get("dificuldade", ""),
                 request.form.get("descricao", ""),
                 prazo=ler_prazo(request.form.get("prazo")),
+                tags=request.form.getlist("tags"),
             )
         except RegraViolada as erro:
             return tela_tarefas(str(erro), request.form, status=422)
@@ -177,11 +190,14 @@ def create_app(caminho_dados=CAMINHO_DADOS):
                 "dificuldade": tarefa["dificuldade"],
                 "descricao": tarefa["descricao"],
                 "prazo": campo_data_hora(tarefa["prazo"]),
+                "tags": tarefa["tags"],
             }
         html = render_template(
             "editar_tarefa.html",
             tarefa=tarefa,
             dificuldades=list(DIFICULDADES),
+            tags_disponiveis=org.listar_graficos(TIPO_TAREFA),
+            tags_marcadas=tags_marcadas(formulario),
             erro=erro,
             formulario=formulario,
         )
@@ -201,6 +217,7 @@ def create_app(caminho_dados=CAMINHO_DADOS):
                 request.form.get("dificuldade", ""),
                 request.form.get("descricao", ""),
                 prazo=ler_prazo(request.form.get("prazo")),
+                tags=request.form.getlist("tags"),
             )
         except RegraViolada as erro:
             return tela_editar(org, id_tarefa, str(erro), request.form, status=422)
@@ -562,6 +579,94 @@ def create_app(caminho_dados=CAMINHO_DADOS):
     def desencaixar_tarefa():
         f = request.form
         return acao_planejamento(lambda org, m: org.desencaixar_tarefa(f.get("tarefa_id", ""), m))
+
+    # ---- Gráficos ---------------------------------------------------
+
+    PERIODOS_WEB = {"mes": PERIODO_MES, "ano": PERIODO_ANO, "all": PERIODO_TUDO}
+
+    def ler_periodo(momento):
+        """(periodo_web, ano, mes) da query string; valores inválidos viram os de hoje."""
+        args = request.args
+        periodo = args.get("periodo", "mes")
+        if periodo not in PERIODOS_WEB:
+            periodo = "mes"
+        ano, mes = momento.year, momento.month
+        try:
+            if periodo == "mes" and args.get("mes"):
+                ano, mes = (int(x) for x in args["mes"].split("-"))
+            elif periodo == "ano" and args.get("ano"):
+                ano = int(args["ano"])
+        except ValueError:
+            ano, mes = momento.year, momento.month
+        if not (1 <= ano <= 9999 and 1 <= mes <= 12):
+            ano, mes = momento.year, momento.month
+        return periodo, ano, mes
+
+    def navegacao_periodo(periodo, ano, mes):
+        """Query strings do período anterior e do seguinte (None em All-Time)."""
+        if periodo == "mes":
+            ant = (ano - 1, 12) if mes == 1 else (ano, mes - 1)
+            prox = (ano + 1, 1) if mes == 12 else (ano, mes + 1)
+            return (
+                {"periodo": "mes", "mes": f"{ant[0]:04d}-{ant[1]:02d}"},
+                {"periodo": "mes", "mes": f"{prox[0]:04d}-{prox[1]:02d}"},
+            )
+        if periodo == "ano":
+            return {"periodo": "ano", "ano": ano - 1}, {"periodo": "ano", "ano": ano + 1}
+        return None, None
+
+    def tela_graficos(erro=None, formulario=None, status=200):
+        momento = agora()
+        org = carregar(momento)
+        periodo, ano, mes = ler_periodo(momento)
+        anterior, seguinte = navegacao_periodo(periodo, ano, mes)
+        html = render_template(
+            "graficos.html",
+            graficos=org.graficos(PERIODOS_WEB[periodo], momento, ano=ano, mes=mes),
+            tipos=TIPOS_GRAFICO,
+            periodo=periodo,
+            ano=ano,
+            mes=mes,
+            anterior=anterior,
+            seguinte=seguinte,
+            erro=erro,
+            formulario=formulario or {},
+        )
+        return html, status
+
+    @app.get("/graficos")
+    def graficos():
+        return tela_graficos()
+
+    @app.post("/graficos")
+    def criar_grafico():
+        org = carregar(agora())
+        try:
+            org.criar_grafico(request.form.get("nome", ""), request.form.get("tipo", ""))
+        except RegraViolada as erro:
+            return tela_graficos(str(erro), request.form, status=422)
+        repositorio.salvar(org.estado)
+        return redirect(url_for("graficos"))
+
+    def acao_grafico(acao):
+        org = carregar(agora())
+        try:
+            acao(org)
+        except RegraViolada as erro:
+            return tela_graficos(str(erro), status=422)
+        repositorio.salvar(org.estado)
+        voltar = {k: v for k, v in request.form.items() if k in ("periodo", "mes", "ano") and v}
+        return redirect(url_for("graficos", **voltar))
+
+    @app.post("/graficos/<id_grafico>/renomear")
+    def renomear_grafico(id_grafico):
+        return acao_grafico(
+            lambda org: org.renomear_grafico(id_grafico, request.form.get("nome", ""))
+        )
+
+    @app.post("/graficos/<id_grafico>/apagar")
+    def apagar_grafico(id_grafico):
+        return acao_grafico(lambda org: org.apagar_grafico(id_grafico))
 
     def registrar_placeholder(endpoint, url, titulo):
         def tela():

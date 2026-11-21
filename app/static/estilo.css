@@ -223,3 +223,27 @@ button.perigo { background: var(--superficie); color: var(--erro); border: 1px s
 .encaixavel.arrastando { opacity: 0.4; }
 .celula.alvo-possivel { background: #f1f8ff; }
 .celula.alvo, .bandeja.alvo { outline: 2px dashed var(--destaque); outline-offset: -2px; }
+
+/* ---- Tags e Gráficos (issue 10) ---- */
+.tags { border: 1px solid var(--borda); border-radius: 6px; padding: 0.5rem 0.75rem; display: flex; flex-wrap: wrap; gap: 0.75rem; }
+.tags legend { font-weight: 600; font-size: 0.9rem; }
+.formulario .tag-opcao { display: inline-flex; align-items: center; gap: 0.3rem; font-weight: 400; }
+.selo-tag { color: var(--destaque); border-color: var(--destaque); }
+.formulario-linha { display: flex; align-items: flex-end; gap: 0.75rem; flex-wrap: wrap; }
+.dica { color: var(--suave); font-size: 0.85rem; margin: 0.6rem 0 0; }
+.periodo { display: flex; align-items: center; gap: 0.75rem; flex-wrap: wrap; margin: 1rem 0; }
+.periodo .abas { margin: 0; }
+.campo-ano { width: 6rem; }
+.grafico h2 { margin: 0; }
+.grafico-periodo { color: var(--suave); font-size: 0.9rem; margin-left: auto; }
+.barras { display: flex; align-items: stretch; gap: 3px; margin-top: 1rem; overflow-x: auto; }
+.barra { flex: 1 1 0; min-width: 1.6rem; display: flex; flex-direction: column; align-items: center; gap: 0.15rem; font-size: 0.68rem; }
+.barras-all_time .barra, .barras-ano .barra { min-width: 3rem; font-size: 0.78rem; }
+.barra-porcentagem { min-height: 1em; font-weight: 600; }
+.barra-trilho { width: 100%; height: 140px; background: var(--fundo); border: 1px solid var(--borda); border-radius: 3px; display: flex; align-items: flex-end; }
+.barra-preenchida { width: 100%; background: var(--destaque); border-radius: 2px; }
+.barra-vazia .barra-trilho { background: var(--superficie); border-style: dashed; }
+.barra-contagem { color: var(--suave); white-space: nowrap; }
+.barra-rotulo { font-weight: 600; }
+.contador { font-size: 1.1rem; }
+.contador strong { font-size: 2.5rem; margin-right: 0.4rem; }
