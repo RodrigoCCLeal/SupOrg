@@ -162,3 +162,10 @@ button.perigo { background: var(--superficie); color: var(--erro); border: 1px s
   background: var(--erro-fundo);
 }
 .destaque-atrasadas h2 { color: var(--erro); margin-top: 0; }
+
+/* Eventos */
+.item-sobreposicao { border-left: 4px solid #e67700; }
+.selo-sobreposicao { color: #e67700; border-color: #e67700; background: var(--superficie); }
+.dia h3 { font-size: 1rem; margin: 1.25rem 0 0.5rem; }
+.anteriores { margin-top: 2rem; }
+.anteriores summary { cursor: pointer; font-weight: 600; color: var(--suave); }

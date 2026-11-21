@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% from "_eventos.html" import item_evento %}
+{% block titulo %}Eventos{% endblock %}
+{% macro grupos_por_dia(grupos) %}
+  {% for g in grupos %}
+    <section class="dia">
+      <h3>{{ g.dia | dia_semana }}{% if g.dia == hoje %} <span class="selo">Hoje</span>{% endif %}</h3>
+      <ul class="lista">
+        {% for e in g.eventos %}{{ item_evento(e) }}{% endfor %}
+      </ul>
+    </section>
+  {% endfor %}
+{% endmacro %}
+{% block conteudo %}
+  <h1>Eventos</h1>
+
+  {% if erro %}<p class="erro" role="alert">{{ erro }}</p>{% endif %}
+
+  <section class="cartao">
+    <h2>Novo Evento</h2>
+    <form method="post" action="{{ url_for('criar_evento') }}" class="formulario">
+      {% include "_campos_evento.html" %}
+      <button type="submit">Criar Evento</button>
+    </form>
+  </section>
+
+  <section>
+    <h2>Próximos dias</h2>
+    {% if proximos %}
+      {{ grupos_por_dia(proximos) }}
+    {% else %}
+      <p class="vazio">Nenhum Evento de hoje em diante.</p>
+    {% endif %}
+  </section>
+
+  {% if anteriores %}
+    <details class="anteriores">
+      <summary>Dias anteriores</summary>
+      {{ grupos_por_dia(anteriores) }}
+    </details>
+  {% endif %}
+{% endblock %}

@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_eventos.html" import item_evento %}
 {% block titulo %}Início{% endblock %}
 {% macro item_tarefa(t) %}
   <li class="item{% if t.atrasada %} item-atrasada{% endif %}">
@@ -21,6 +22,17 @@
   <h1>Hoje</h1>
 
   {% if erro %}<p class="erro" role="alert">{{ erro }}</p>{% endif %}
+
+  <section>
+    <h2>Eventos de hoje</h2>
+    {% if tela.eventos %}
+      <ul class="lista">
+        {% for e in tela.eventos %}{{ item_evento(e, acoes=False) }}{% endfor %}
+      </ul>
+    {% else %}
+      <p class="vazio">Nenhum Evento hoje.</p>
+    {% endif %}
+  </section>
 
   {% if tela.atrasadas %}
     <section class="destaque-atrasadas">

@@ -1,0 +1,27 @@
+{% macro horario_evento(e) %}
+  {%- if e.inicio[:10] == e.termino[:10] -%}
+    {{ e.inicio | data_hora }} – {{ e.termino | hora }}
+  {%- else -%}
+    {{ e.inicio | data_hora }} – {{ e.termino | data_hora }}
+  {%- endif -%}
+{% endmacro %}
+
+{% macro item_evento(e, acoes=True) %}
+  <li class="item{% if e.sobreposicao %} item-sobreposicao{% endif %}">
+    <div class="item-cabecalho">
+      <strong class="item-titulo">{{ e.titulo }}</strong>
+      {% if e.sobreposicao %}<span class="selo selo-sobreposicao" title="Este Evento ocupa o mesmo horário de outro Evento">Sobreposição</span>{% endif %}
+    </div>
+    <p class="prazo">{{ horario_evento(e) }}</p>
+    {% if e.descricao %}<p class="descricao">{{ e.descricao }}</p>{% endif %}
+    {% if acoes %}
+      <div class="acoes">
+        <a href="{{ url_for('editar_evento', id_evento=e.id) }}">Editar</a>
+        <form method="post" action="{{ url_for('apagar_evento', id_evento=e.id) }}"
+              onsubmit="return confirm('Apagar este Evento?');">
+          <button type="submit" class="perigo">Apagar</button>
+        </form>
+      </div>
+    {% endif %}
+  </li>
+{% endmacro %}

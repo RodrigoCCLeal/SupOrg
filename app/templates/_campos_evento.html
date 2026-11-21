@@ -1,0 +1,12 @@
+      <label>Título
+        <input type="text" name="titulo" value="{{ formulario.get('titulo', '') }}" required>
+      </label>
+      <label>Início
+        <input type="datetime-local" name="inicio" value="{{ formulario.get('inicio', '') }}" required>
+      </label>
+      <label>Término
+        <input type="datetime-local" name="termino" value="{{ formulario.get('termino', '') }}" required>
+      </label>
+      <label>Descrição (opcional)
+        <textarea name="descricao" rows="3">{{ formulario.get('descricao', '') }}</textarea>
+      </label>

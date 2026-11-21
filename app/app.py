@@ -26,7 +26,6 @@ NAVEGACAO = [
 
 # Telas ainda não implementadas: endpoint -> (url, título).
 PLACEHOLDERS = {
-    "eventos": ("/eventos", "Eventos"),
     "atividades": ("/atividades", "Atividades"),
     "planejar_semana": ("/planejar-semana", "Planejar Semana"),
     "graficos": ("/graficos", "Gráficos"),
@@ -55,20 +54,34 @@ def create_app(caminho_dados=CAMINHO_DADOS):
             repositorio.salvar(org.estado)
         return org
 
-    def ler_prazo(texto):
+    def ler_data_hora(texto, rotulo):
         texto = (texto or "").strip()
         if not texto:
             return None
         try:
             return datetime.fromisoformat(texto)
         except ValueError:
-            raise RegraViolada("Prazo inválido: informe data e hora.")
+            raise RegraViolada(f"{rotulo} inválido: informe data e hora.")
+
+    def ler_prazo(texto):
+        return ler_data_hora(texto, "Prazo")
 
     @app.template_filter("data_hora")
     def data_hora(texto):
         if not texto:
             return ""
         return datetime.fromisoformat(texto).strftime("%d/%m/%Y %H:%M")
+
+    @app.template_filter("hora")
+    def hora(texto):
+        if not texto:
+            return ""
+        return datetime.fromisoformat(texto).strftime("%H:%M")
+
+    @app.template_filter("dia_semana")
+    def dia_semana(dia):
+        nomes = ["segunda", "terça", "quarta", "quinta", "sexta", "sábado", "domingo"]
+        return f"{nomes[dia.weekday()]}, {dia.strftime('%d/%m/%Y')}"
 
     @app.template_filter("campo_data_hora")
     def campo_data_hora(texto):
@@ -186,6 +199,86 @@ def create_app(caminho_dados=CAMINHO_DADOS):
             return tela_editar(org, id_tarefa, str(erro), request.form, status=422)
         repositorio.salvar(org.estado)
         return redirect(url_for("tarefas"))
+
+    # ---- Eventos ----------------------------------------------------
+
+    def ler_evento():
+        return (
+            request.form.get("titulo", ""),
+            ler_data_hora(request.form.get("inicio"), "Início"),
+            ler_data_hora(request.form.get("termino"), "Término"),
+            request.form.get("descricao", ""),
+        )
+
+    def tela_eventos(erro=None, formulario=None, status=200):
+        momento = agora()
+        org = carregar(momento)
+        hoje = momento.date()
+        grupos = org.eventos_por_dia()
+        html = render_template(
+            "eventos.html",
+            proximos=[g for g in grupos if g["dia"] >= hoje],
+            anteriores=[g for g in reversed(grupos) if g["dia"] < hoje],
+            hoje=hoje,
+            erro=erro,
+            formulario=formulario or {},
+        )
+        return html, status
+
+    @app.get("/eventos")
+    def eventos():
+        return tela_eventos()
+
+    @app.post("/eventos")
+    def criar_evento():
+        org = carregar(agora())
+        try:
+            org.criar_evento(*ler_evento())
+        except RegraViolada as erro:
+            return tela_eventos(str(erro), request.form, status=422)
+        repositorio.salvar(org.estado)
+        return redirect(url_for("eventos"))
+
+    def tela_editar_evento(org, id_evento, erro=None, formulario=None, status=200):
+        try:
+            evento = org.obter_evento(id_evento)
+        except RegraViolada:
+            abort(404)
+        if formulario is None:
+            formulario = {
+                "titulo": evento["titulo"],
+                "inicio": campo_data_hora(evento["inicio"]),
+                "termino": campo_data_hora(evento["termino"]),
+                "descricao": evento["descricao"],
+            }
+        html = render_template(
+            "editar_evento.html", evento=evento, erro=erro, formulario=formulario
+        )
+        return html, status
+
+    @app.get("/eventos/<id_evento>/editar")
+    def editar_evento(id_evento):
+        return tela_editar_evento(carregar(agora()), id_evento)
+
+    @app.post("/eventos/<id_evento>/editar")
+    def salvar_edicao_evento(id_evento):
+        org = carregar(agora())
+        try:
+            org.editar_evento(id_evento, *ler_evento())
+        except RegraViolada as erro:
+            return tela_editar_evento(org, id_evento, str(erro), request.form, status=422)
+        repositorio.salvar(org.estado)
+        return redirect(url_for("eventos"))
+
+    @app.post("/eventos/<id_evento>/apagar")
+    def apagar_evento(id_evento):
+        org = carregar(agora())
+        try:
+            org.apagar_evento(id_evento)
+        except RegraViolada as erro:
+            return tela_eventos(str(erro), status=422)
+        repositorio.salvar(org.estado)
+        return redirect(url_for("eventos"))
 
     def registrar_placeholder(endpoint, url, titulo):
         def tela():
