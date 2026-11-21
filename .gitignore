@@ -1,0 +1,13 @@
+# Dados pessoais do organizador
+app/dados.json
+app/dados.json.tmp
+*.tmp
+
+# Ambiente virtual
+.venv/
+venv/
+
+# Cache do Python e do pytest
+__pycache__/
+*.pyc
+.pytest_cache/
