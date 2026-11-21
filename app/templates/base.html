@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block titulo %}Organizador{% endblock %} · Organizador</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='estilo.css') }}">
+</head>
+<body>
+  <nav class="navegacao">
+    <a class="marca" href="{{ url_for('inicio') }}">Organizador</a>
+    <ul>
+      {% for endpoint, rotulo in navegacao %}
+        <li><a href="{{ url_for(endpoint) }}"
+               {% if request.endpoint == endpoint %}class="ativo" aria-current="page"{% endif %}>{{ rotulo }}</a></li>
+      {% endfor %}
+    </ul>
+  </nav>
+  <main class="conteudo">
+    {% block conteudo %}{% endblock %}
+  </main>
+</body>
+</html>

@@ -1,0 +1,6 @@
+# Dados do usuário (não versionar)
+dados.json
+dados.json.tmp
+__pycache__/
+.pytest_cache/
+*.pyc

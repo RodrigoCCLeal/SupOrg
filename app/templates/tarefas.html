@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% block titulo %}Tarefas{% endblock %}
+{% block conteudo %}
+  <h1>Tarefas</h1>
+
+  <section class="cartao">
+    <h2>Nova Tarefa</h2>
+    {% if erro %}<p class="erro" role="alert">{{ erro }}</p>{% endif %}
+    <form method="post" action="{{ url_for('criar_tarefa') }}" class="formulario">
+      <label>Título
+        <input type="text" name="titulo" value="{{ formulario.get('titulo', '') }}" required>
+      </label>
+      <label>Dificuldade
+        <select name="dificuldade" required>
+          <option value="">Escolha…</option>
+          {% for d in dificuldades %}
+            <option value="{{ d }}" {% if formulario.get('dificuldade') == d %}selected{% endif %}>{{ d }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <label>Descrição (opcional)
+        <textarea name="descricao" rows="3">{{ formulario.get('descricao', '') }}</textarea>
+      </label>
+      <button type="submit">Criar Tarefa</button>
+    </form>
+  </section>
+
+  <section>
+    <h2>Minhas Tarefas</h2>
+    {% if tarefas %}
+      <ul class="lista">
+        {% for t in tarefas %}
+          <li class="item">
+            <div class="item-cabecalho">
+              <strong>{{ t.titulo }}</strong>
+              <span class="selo">{{ t.dificuldade }}</span>
+            </div>
+            {% if t.descricao %}<p class="descricao">{{ t.descricao }}</p>{% endif %}
+          </li>
+        {% endfor %}
+      </ul>
+    {% else %}
+      <p class="vazio">Nenhuma Tarefa ainda.</p>
+    {% endif %}
+  </section>
+{% endblock %}
