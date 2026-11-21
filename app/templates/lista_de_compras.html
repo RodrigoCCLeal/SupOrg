@@ -1,0 +1,67 @@
+{% extends "base.html" %}
+{% block titulo %}Lista de Compras{% endblock %}
+{% macro valor_preco(preco) %}{% if preco is not none %}{{ preco | string | replace(".", ",") }}{% endif %}{% endmacro %}
+{% block conteudo %}
+  <h1>Lista de Compras</h1>
+
+  {% if erro %}<p class="erro" role="alert">{{ erro }}</p>{% endif %}
+
+  <section class="cartao">
+    <h2>Novo Item de compra</h2>
+    <form method="post" action="{{ url_for('adicionar_item_compra') }}" class="formulario formulario-linha">
+      <label>Nome
+        <input type="text" name="nome" value="{{ formulario.get('nome', '') }}" required>
+      </label>
+      <label>Preço (R$, opcional)
+        <input type="text" name="preco" inputmode="decimal" placeholder="0,00" value="{{ formulario.get('preco', '') }}">
+      </label>
+      <label>Link (opcional)
+        <input type="url" name="link" placeholder="https://..." value="{{ formulario.get('link', '') }}">
+      </label>
+      <button type="submit">Adicionar</button>
+    </form>
+  </section>
+
+  <section>
+    <h2>Itens</h2>
+    {% if itens %}
+      <ul class="compras">
+        {% for i in itens %}
+          <li class="item-compra">
+            <div class="item-cabecalho">
+              {% if i.link %}
+                <a href="{{ i.link }}" target="_blank" rel="noopener noreferrer"><strong>{{ i.nome }}</strong></a>
+              {% else %}
+                <strong>{{ i.nome }}</strong>
+              {% endif %}
+              {% if i.preco is not none %}<span class="selo preco">{{ i.preco | reais }}</span>{% endif %}
+            </div>
+            <div class="acoes">
+              <form method="post" action="{{ url_for('remover_item_compra', id_item=i.id) }}"
+                    onsubmit="return confirm('Remover este Item de compra?');">
+                <button type="submit" class="perigo">Remover</button>
+              </form>
+            </div>
+            <details class="editar-item-compra">
+              <summary>Editar</summary>
+              <form method="post" action="{{ url_for('editar_item_compra', id_item=i.id) }}" class="formulario-linha">
+                <label>Nome
+                  <input type="text" name="nome" value="{{ i.nome }}" required>
+                </label>
+                <label>Preço (R$)
+                  <input type="text" name="preco" inputmode="decimal" value="{{ valor_preco(i.preco) }}">
+                </label>
+                <label>Link
+                  <input type="url" name="link" value="{{ i.link or '' }}">
+                </label>
+                <button type="submit" class="secundario">Salvar</button>
+              </form>
+            </details>
+          </li>
+        {% endfor %}
+      </ul>
+    {% else %}
+      <p class="vazio">Nenhum Item de compra na lista.</p>
+    {% endif %}
+  </section>
+{% endblock %}

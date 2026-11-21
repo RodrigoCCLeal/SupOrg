@@ -277,3 +277,8 @@ button.perigo { background: var(--superficie); color: var(--erro); border: 1px s
 .resgates th { font-size: 0.85rem; color: var(--suave); }
 .resgates .numero { text-align: right; white-space: nowrap; }
 .resgates .gasto { color: var(--erro); font-weight: 600; }
+
+/* Lista de Compras */
+.compras { list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr)); gap: 0.75rem; }
+.item-compra { background: var(--superficie); border: 1px solid var(--borda); border-radius: 8px; padding: 0.75rem; }
+.editar-item-compra { margin-top: 0.6rem; font-size: 0.9rem; }

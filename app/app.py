@@ -42,9 +42,7 @@ NAVEGACAO = [
 ]
 
 # Telas ainda não implementadas: endpoint -> (url, título).
-PLACEHOLDERS = {
-    "lista_de_compras": ("/lista-de-compras", "Lista de Compras"),
-}
+PLACEHOLDERS = {}
 
 
 def create_app(caminho_dados=CAMINHO_DADOS):
@@ -762,6 +760,58 @@ def create_app(caminho_dados=CAMINHO_DADOS):
     @app.post("/recompensas/<id_recompensa>/resgatar")
     def resgatar_recompensa(id_recompensa):
         return acao_recompensa(lambda org, momento: org.resgatar(id_recompensa, momento))
+
+    # ---- Lista de Compras ----------------------------------------------
+
+    @app.template_filter("reais")
+    def reais(valor):
+        """Decimal -> "R$ 1.234,50"."""
+        texto = f"{valor:,.2f}".replace(",", "_").replace(".", ",").replace("_", ".")
+        return f"R$ {texto}"
+
+    def tela_lista_de_compras(erro=None, formulario=None, status=200):
+        org = carregar(agora())
+        html = render_template(
+            "lista_de_compras.html",
+            itens=org.listar_itens_compra(),
+            erro=erro,
+            formulario=formulario or {},
+        )
+        return html, status
+
+    def acao_compra(acao, formulario=None):
+        org = carregar(agora())
+        try:
+            acao(org)
+        except RegraViolada as erro:
+            return tela_lista_de_compras(str(erro), formulario, status=422)
+        repositorio.salvar(org.estado)
+        return redirect(url_for("lista_de_compras"))
+
+    def campos_item_compra():
+        return (
+            request.form.get("nome", ""),
+            request.form.get("preco", ""),
+            request.form.get("link", ""),
+        )
+
+    @app.get("/lista-de-compras")
+    def lista_de_compras():
+        return tela_lista_de_compras()
+
+    @app.post("/lista-de-compras")
+    def adicionar_item_compra():
+        return acao_compra(
+            lambda org: org.adicionar_item_compra(*campos_item_compra()), request.form
+        )
+
+    @app.post("/lista-de-compras/<id_item>/editar")
+    def editar_item_compra(id_item):
+        return acao_compra(lambda org: org.editar_item_compra(id_item, *campos_item_compra()))
+
+    @app.post("/lista-de-compras/<id_item>/remover")
+    def remover_item_compra(id_item):
+        return acao_compra(lambda org: org.remover_item_compra(id_item))
 
     def registrar_placeholder(endpoint, url, titulo):
         def tela():

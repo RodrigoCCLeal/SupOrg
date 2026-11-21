@@ -13,6 +13,8 @@ import calendar
 import copy
 import uuid
 from datetime import date, datetime, time, timedelta
+from decimal import Decimal, InvalidOperation
+from urllib.parse import urlsplit
 
 VERSAO_FORMATO = 1
 
@@ -120,6 +122,7 @@ def estado_vazio():
         "conquistas": [],
         "recompensas": [],
         "resgates": [],
+        "compras": [],
         "ultimo_processamento": None,
     }
 
@@ -231,6 +234,8 @@ class Organizador:
         # Tolerância a estados gravados antes da issue 16.
         self._estado.setdefault("recompensas", [])
         self._estado.setdefault("resgates", [])
+        # Issue 17: Lista de Compras.
+        self._estado.setdefault("compras", [])
         # Tolerância a estados gravados antes da issue 08.
         planejamento = self._estado.setdefault("planejamento", {})
         planejamento.setdefault("ocorrencias", [])
@@ -1300,6 +1305,49 @@ class Organizador:
             raise RegraViolada("O custo da Recompensa deve ser um número inteiro positivo de XP.")
         return nome, custo
 
+    # ---- Lista de Compras ----------------------------------------------
+    # Estado: `compras` = [{id, nome, preco (texto decimal com 2 casas, ex.
+    # "12.50", ou None), link (http/https ou None)}] em ordem de cadastro.
+    # Isolada do resto: sem total, sem "comprado", sem Tags nem XP.
+    # As consultas devolvem `preco` como Decimal.
+
+    def adicionar_item_compra(self, nome, preco=None, link=None):
+        item = {"id": uuid.uuid4().hex}
+        item.update(self._validar_item_compra(nome, preco, link))
+        self._estado["compras"].append(item)
+        return item["id"]
+
+    def editar_item_compra(self, id_item, nome, preco=None, link=None):
+        item = self._item_compra(id_item)
+        item.update(self._validar_item_compra(nome, preco, link))
+
+    def remover_item_compra(self, id_item):
+        self._estado["compras"].remove(self._item_compra(id_item))
+
+    def listar_itens_compra(self):
+        return [_item_compra_para_consulta(i) for i in self._estado["compras"]]
+
+    def obter_item_compra(self, id_item):
+        return _item_compra_para_consulta(self._item_compra(id_item))
+
+    def _item_compra(self, id_item):
+        for item in self._estado["compras"]:
+            if item["id"] == id_item:
+                return item
+        raise RegraViolada("Item de compra não encontrado.")
+
+    @staticmethod
+    def _validar_item_compra(nome, preco, link):
+        nome = nome.strip() if isinstance(nome, str) else ""
+        if not nome:
+            raise RegraViolada("Dê um nome ao Item de compra.")
+        preco = _ler_preco(preco)
+        return {
+            "nome": nome,
+            "preco": None if preco is None else str(preco),
+            "link": _ler_link(link),
+        }
+
     # ---- Conquistas ---------------------------------------------------
     # Estado: `conquistas` = [{chave, obtida_em (ISO)}] em ordem de obtenção.
     # `_avaliar_conquistas(agora)` roda ao fim de `processar` e dos comandos
@@ -1767,3 +1815,55 @@ class Organizador:
     def _nomes_das_tags(self, ids):
         nomes = {g["id"]: g["nome"] for g in self._estado["graficos"]}
         return [nomes[i] for i in ids if i in nomes]
+
+
+# ---- Lista de Compras (funções de módulo) -----------------------------
+
+MENSAGEM_PRECO = (
+    "O preço deve ser um valor em reais maior ou igual a zero, "
+    "com no máximo 2 casas decimais (ex.: 12,90)."
+)
+CENTAVO = Decimal("0.01")
+
+
+def _ler_preco(preco):
+    """None/texto vazio -> None; Decimal, int ou texto (vírgula ou ponto) ->
+    Decimal com 2 casas. Recusa negativo, mais de 2 casas, float e bool."""
+    if preco is None:
+        return None
+    if isinstance(preco, bool) or not isinstance(preco, (Decimal, int, str)):
+        raise RegraViolada(MENSAGEM_PRECO)
+    if isinstance(preco, str):
+        texto = preco.strip()
+        if not texto:
+            return None
+        if texto.count(",") + texto.count(".") > 1:
+            raise RegraViolada(MENSAGEM_PRECO)
+        try:
+            preco = Decimal(texto.replace(",", "."))
+        except InvalidOperation:
+            raise RegraViolada(MENSAGEM_PRECO)
+    preco = Decimal(preco)
+    if not preco.is_finite() or preco < 0 or preco != preco.quantize(CENTAVO):
+        raise RegraViolada(MENSAGEM_PRECO)
+    return preco.quantize(CENTAVO)
+
+
+def _ler_link(link):
+    """None/texto vazio -> None; senão exige URL http/https com endereço."""
+    if link is None:
+        return None
+    texto = link.strip() if isinstance(link, str) else None
+    if texto == "":
+        return None
+    partes = urlsplit(texto) if texto else None
+    if not partes or partes.scheme.lower() not in ("http", "https") or not partes.netloc:
+        raise RegraViolada("O link deve começar com http:// ou https:// e ter um endereço.")
+    return texto
+
+
+def _item_compra_para_consulta(item):
+    resultado = copy.deepcopy(item)
+    if resultado["preco"] is not None:
+        resultado["preco"] = Decimal(resultado["preco"])
+    return resultado
