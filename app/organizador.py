@@ -27,6 +27,9 @@ DIFICULDADES = {
 # Tarefa concluída é apagada automaticamente após este intervalo.
 PRAZO_LIMPEZA_CONCLUIDA = timedelta(days=7)
 
+# A tela inicial mostra as Tarefas que vencem até este intervalo à frente.
+JANELA_TELA_INICIAL = timedelta(days=7)
+
 
 class RegraViolada(Exception):
     """Ação recusada por uma regra do domínio (mensagem em português)."""
@@ -168,6 +171,33 @@ class Organizador:
             if tarefa["id"] == id_tarefa:
                 return tarefa
         raise RegraViolada("Tarefa não encontrada.")
+
+    # ---- Consultas --------------------------------------------------
+
+    def tela_inicial(self, agora):
+        """Conteúdo da tela inicial em `agora`.
+
+        - `atrasadas`: Tarefas não concluídas com `agora` > prazo.
+        - `proximas`: Tarefas não concluídas com agora <= prazo <= agora + 7 dias.
+        Ambas ordenadas por prazo. Tarefas sem prazo não aparecem.
+        """
+        atrasadas, proximas = [], []
+        limite = agora + JANELA_TELA_INICIAL
+        for tarefa in self.listar_tarefas(agora):
+            if tarefa["concluida"] or tarefa["prazo"] is None:
+                continue
+            if tarefa["atrasada"]:
+                atrasadas.append(tarefa)
+            elif _para_data(tarefa["prazo"]) <= limite:
+                proximas.append(tarefa)
+
+        def por_prazo(t):
+            return _para_data(t["prazo"])
+
+        return {
+            "atrasadas": sorted(atrasadas, key=por_prazo),
+            "proximas": sorted(proximas, key=por_prazo),
+        }
 
     def listar_registros_conclusao(self):
         return copy.deepcopy(self._estado["registros_conclusao"])

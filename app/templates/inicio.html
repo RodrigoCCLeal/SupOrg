@@ -1,6 +1,44 @@
 {% extends "base.html" %}
 {% block titulo %}Início{% endblock %}
+{% macro item_tarefa(t) %}
+  <li class="item{% if t.atrasada %} item-atrasada{% endif %}">
+    <div class="item-cabecalho">
+      <strong class="item-titulo">{{ t.titulo }}</strong>
+      <span class="selo">{{ t.dificuldade }}</span>
+      {% if t.atrasada %}<span class="selo selo-atrasada">Atrasada</span>{% endif %}
+    </div>
+    <p class="prazo">Prazo: {{ t.prazo | data_hora }}</p>
+    {% if t.descricao %}<p class="descricao">{{ t.descricao }}</p>{% endif %}
+    <div class="acoes">
+      <form method="post" action="{{ url_for('concluir_tarefa', id_tarefa=t.id) }}">
+        <input type="hidden" name="voltar" value="inicio">
+        <button type="submit">Concluir</button>
+      </form>
+    </div>
+  </li>
+{% endmacro %}
 {% block conteudo %}
   <h1>Hoje</h1>
-  <p class="vazio">A tela inicial ainda está em construção. Comece pelas <a href="{{ url_for('tarefas') }}">Tarefas</a>.</p>
+
+  {% if erro %}<p class="erro" role="alert">{{ erro }}</p>{% endif %}
+
+  {% if tela.atrasadas %}
+    <section class="destaque-atrasadas">
+      <h2>Tarefas atrasadas</h2>
+      <ul class="lista">
+        {% for t in tela.atrasadas %}{{ item_tarefa(t) }}{% endfor %}
+      </ul>
+    </section>
+  {% endif %}
+
+  <section>
+    <h2>Vencem em até 7 dias</h2>
+    {% if tela.proximas %}
+      <ul class="lista">
+        {% for t in tela.proximas %}{{ item_tarefa(t) }}{% endfor %}
+      </ul>
+    {% else %}
+      <p class="vazio">Nenhuma Tarefa vence nos próximos 7 dias. Veja todas em <a href="{{ url_for('tarefas') }}">Tarefas</a>.</p>
+    {% endif %}
+  </section>
 {% endblock %}

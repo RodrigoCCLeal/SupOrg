@@ -153,3 +153,12 @@ button.perigo { background: var(--superficie); color: var(--erro); border: 1px s
 
 .item-concluida .item-titulo { text-decoration: line-through; color: var(--suave); }
 .selo-concluida { color: #2b8a3e; border-color: #2b8a3e; }
+
+.destaque-atrasadas {
+  border: 2px solid var(--erro);
+  border-radius: 8px;
+  padding: 0.75rem 1rem;
+  margin-bottom: 1.5rem;
+  background: var(--erro-fundo);
+}
+.destaque-atrasadas h2 { color: var(--erro); margin-top: 0; }

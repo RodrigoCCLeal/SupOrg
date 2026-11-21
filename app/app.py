@@ -76,10 +76,15 @@ def create_app(caminho_dados=CAMINHO_DADOS):
             return ""
         return datetime.fromisoformat(texto).strftime("%Y-%m-%dT%H:%M")
 
+    def tela_inicio(erro=None, status=200):
+        momento = agora()
+        org = carregar(momento)
+        html = render_template("inicio.html", tela=org.tela_inicial(momento), erro=erro)
+        return html, status
+
     @app.get("/")
     def inicio():
-        carregar(agora())
-        return render_template("inicio.html")
+        return tela_inicio()
 
     def tela_tarefas(erro=None, formulario=None, status=200):
         momento = agora()
@@ -113,15 +118,21 @@ def create_app(caminho_dados=CAMINHO_DADOS):
         repositorio.salvar(org.estado)
         return redirect(url_for("tarefas"))
 
+    # Telas para as quais uma ação de Tarefa pode voltar (campo `voltar`).
+    TELAS_DE_RETORNO = {"inicio": tela_inicio, "tarefas": tela_tarefas}
+
     def acao_tarefa(id_tarefa, acao):
+        voltar = request.form.get("voltar", "tarefas")
+        if voltar not in TELAS_DE_RETORNO:
+            voltar = "tarefas"
         momento = agora()
         org = carregar(momento)
         try:
             acao(org, id_tarefa, momento)
         except RegraViolada as erro:
-            return tela_tarefas(str(erro), status=422)
+            return TELAS_DE_RETORNO[voltar](str(erro), status=422)
         repositorio.salvar(org.estado)
-        return redirect(url_for("tarefas"))
+        return redirect(url_for(voltar))
 
     @app.post("/tarefas/<id_tarefa>/concluir")
     def concluir_tarefa(id_tarefa):
