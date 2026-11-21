@@ -701,16 +701,67 @@ def create_app(caminho_dados=CAMINHO_DADOS):
     def xp_assinado(valor):
         return f"+{valor}" if valor > 0 else f"−{-valor}" if valor < 0 else "0"
 
-    @app.get("/recompensas")
-    def recompensas():
+    def tela_recompensas(erro=None, formulario=None, status=200):
         org = carregar(agora())
-        return render_template(
+        html = render_template(
             "recompensas.html",
             saldo=org.saldo_xp(),
             extrato=list(reversed(org.extrato_xp())),
             origens=ORIGENS_XP,
             conquistas=org.conquistas(),
+            lista_recompensas=org.listar_recompensas(),
+            resgates=list(reversed(org.listar_resgates())),
+            erro=erro,
+            formulario=formulario or {},
         )
+        return html, status
+
+    def ler_custo(texto):
+        try:
+            return int((texto or "").strip())
+        except ValueError:
+            raise RegraViolada(
+                "O custo da Recompensa deve ser um número inteiro positivo de XP."
+            )
+
+    def acao_recompensa(acao, formulario=None):
+        momento = agora()
+        org = carregar(momento)
+        try:
+            acao(org, momento)
+        except RegraViolada as erro:
+            return tela_recompensas(str(erro), formulario, status=422)
+        repositorio.salvar(org.estado)
+        return redirect(url_for("recompensas"))
+
+    @app.get("/recompensas")
+    def recompensas():
+        return tela_recompensas()
+
+    @app.post("/recompensas")
+    def criar_recompensa():
+        return acao_recompensa(
+            lambda org, _: org.criar_recompensa(
+                request.form.get("nome", ""), ler_custo(request.form.get("custo"))
+            ),
+            request.form,
+        )
+
+    @app.post("/recompensas/<id_recompensa>/editar")
+    def editar_recompensa(id_recompensa):
+        return acao_recompensa(
+            lambda org, _: org.editar_recompensa(
+                id_recompensa, request.form.get("nome", ""), ler_custo(request.form.get("custo"))
+            )
+        )
+
+    @app.post("/recompensas/<id_recompensa>/apagar")
+    def apagar_recompensa(id_recompensa):
+        return acao_recompensa(lambda org, _: org.apagar_recompensa(id_recompensa))
+
+    @app.post("/recompensas/<id_recompensa>/resgatar")
+    def resgatar_recompensa(id_recompensa):
+        return acao_recompensa(lambda org, momento: org.resgatar(id_recompensa, momento))
 
     def registrar_placeholder(endpoint, url, titulo):
         def tela():

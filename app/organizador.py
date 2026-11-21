@@ -118,6 +118,8 @@ def estado_vazio():
         "graficos": [],
         "xp": [],
         "conquistas": [],
+        "recompensas": [],
+        "resgates": [],
         "ultimo_processamento": None,
     }
 
@@ -226,6 +228,9 @@ class Organizador:
         self._estado.setdefault("xp", [])
         # Tolerância a estados gravados antes da issue 15.
         self._estado.setdefault("conquistas", [])
+        # Tolerância a estados gravados antes da issue 16.
+        self._estado.setdefault("recompensas", [])
+        self._estado.setdefault("resgates", [])
         # Tolerância a estados gravados antes da issue 08.
         planejamento = self._estado.setdefault("planejamento", {})
         planejamento.setdefault("ocorrencias", [])
@@ -1225,6 +1230,75 @@ class Organizador:
 
     def _estornar_xp(self, agora, origem, referencia, descricao):
         return self._ajustar_xp(agora, origem, referencia, 0, descricao)
+
+    # ---- Recompensas e Resgate ---------------------------------------
+    # Estado: `recompensas` = [{id, nome, custo (int > 0)}] em ordem de
+    # cadastro; `resgates` = [{id, recompensa_id, nome, custo, data (ISO)}] em
+    # ordem cronológica. O Resgate copia nome e custo do momento, então editar
+    # ou apagar a Recompensa não muda o histórico. Cada Resgate lança -custo
+    # na referência "resgate:<id do Resgate>". A Recompensa continua disponível.
+
+    def criar_recompensa(self, nome, custo):
+        nome, custo = self._validar_recompensa(nome, custo)
+        recompensa = {"id": uuid.uuid4().hex, "nome": nome, "custo": custo}
+        self._estado["recompensas"].append(recompensa)
+        return recompensa["id"]
+
+    def editar_recompensa(self, id_recompensa, nome, custo):
+        recompensa = self._recompensa(id_recompensa)
+        recompensa["nome"], recompensa["custo"] = self._validar_recompensa(nome, custo)
+
+    def apagar_recompensa(self, id_recompensa):
+        recompensa = self._recompensa(id_recompensa)
+        self._estado["recompensas"].remove(recompensa)
+
+    def listar_recompensas(self):
+        return copy.deepcopy(self._estado["recompensas"])
+
+    def obter_recompensa(self, id_recompensa):
+        return copy.deepcopy(self._recompensa(id_recompensa))
+
+    def resgatar(self, id_recompensa, agora):
+        """Troca XP do saldo pela Recompensa. Devolve o id do Resgate."""
+        recompensa = self._recompensa(id_recompensa)
+        saldo = self.saldo_xp()
+        if saldo < recompensa["custo"]:
+            raise RegraViolada(
+                f"Saldo insuficiente: você tem {saldo} XP e "
+                f'"{recompensa["nome"]}" custa {recompensa["custo"]} XP.'
+            )
+        resgate = {
+            "id": uuid.uuid4().hex,
+            "recompensa_id": recompensa["id"],
+            "nome": recompensa["nome"],
+            "custo": recompensa["custo"],
+            "data": _para_texto(agora),
+        }
+        self._estado["resgates"].append(resgate)
+        self._lancar_xp(
+            agora, ORIGEM_RESGATE, f"resgate:{resgate['id']}", -recompensa["custo"],
+            f"Resgate: {recompensa['nome']}",
+        )
+        return resgate["id"]
+
+    def listar_resgates(self):
+        """Histórico de Resgates em ordem cronológica."""
+        return copy.deepcopy(self._estado["resgates"])
+
+    def _recompensa(self, id_recompensa):
+        for recompensa in self._estado["recompensas"]:
+            if recompensa["id"] == id_recompensa:
+                return recompensa
+        raise RegraViolada("Recompensa não encontrada.")
+
+    @staticmethod
+    def _validar_recompensa(nome, custo):
+        nome = (nome or "").strip() if isinstance(nome, str) or nome is None else ""
+        if not nome:
+            raise RegraViolada("Dê um nome à Recompensa.")
+        if type(custo) is not int or custo <= 0:
+            raise RegraViolada("O custo da Recompensa deve ser um número inteiro positivo de XP.")
+        return nome, custo
 
     # ---- Conquistas ---------------------------------------------------
     # Estado: `conquistas` = [{chave, obtida_em (ISO)}] em ordem de obtenção.

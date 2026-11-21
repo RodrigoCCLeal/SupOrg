@@ -266,3 +266,14 @@ button.perigo { background: var(--superficie); color: var(--erro); border: 1px s
 .conquista .quando { color: var(--suave); font-size: 0.8rem; }
 .conquista.obtida { border-color: #2b8a3e; }
 .conquista.bloqueada { opacity: 0.6; }
+
+/* ---- Recompensas e Resgate (issue 16) ---- */
+.recompensas { list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr)); gap: 0.75rem; }
+.recompensa { background: var(--superficie); border: 1px solid var(--borda); border-radius: 8px; padding: 0.75rem; }
+.recompensa.sem-saldo .selo { color: var(--erro); }
+.editar-recompensa { margin-top: 0.6rem; font-size: 0.9rem; }
+.resgates { border-collapse: collapse; width: 100%; background: var(--superficie); }
+.resgates th, .resgates td { border-bottom: 1px solid var(--borda); padding: 0.45rem 0.75rem; text-align: left; }
+.resgates th { font-size: 0.85rem; color: var(--suave); }
+.resgates .numero { text-align: right; white-space: nowrap; }
+.resgates .gasto { color: var(--erro); font-weight: 600; }

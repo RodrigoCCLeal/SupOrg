@@ -8,6 +8,82 @@
     <p class="saldo-xp{% if saldo < 0 %} negativo{% endif %}"><strong>{{ saldo }} XP</strong></p>
   </section>
 
+  {% if erro %}<p class="erro" role="alert">{{ erro }}</p>{% endif %}
+
+  <section class="cartao">
+    <h2>Nova Recompensa</h2>
+    <form method="post" action="{{ url_for('criar_recompensa') }}" class="formulario formulario-linha">
+      <label>Nome
+        <input type="text" name="nome" value="{{ formulario.get('nome', '') }}" required>
+      </label>
+      <label>Custo (XP)
+        <input type="number" name="custo" min="1" step="1" value="{{ formulario.get('custo', '') }}" required>
+      </label>
+      <button type="submit">Cadastrar Recompensa</button>
+    </form>
+  </section>
+
+  <section>
+    <h2>Minhas Recompensas</h2>
+    {% if lista_recompensas %}
+      <ul class="recompensas">
+        {% for r in lista_recompensas %}
+          <li class="recompensa{% if saldo < r.custo %} sem-saldo{% endif %}">
+            <div class="item-cabecalho">
+              <strong>{{ r.nome }}</strong>
+              <span class="selo">{{ r.custo }} XP</span>
+            </div>
+            <div class="acoes">
+              <form method="post" action="{{ url_for('resgatar_recompensa', id_recompensa=r.id) }}">
+                <button type="submit" {% if saldo < r.custo %}title="Saldo insuficiente"{% endif %}>Resgatar</button>
+              </form>
+              <form method="post" action="{{ url_for('apagar_recompensa', id_recompensa=r.id) }}"
+                    onsubmit="return confirm('Apagar esta Recompensa? O histórico de Resgates é mantido.');">
+                <button type="submit" class="perigo">Apagar</button>
+              </form>
+            </div>
+            <details class="editar-recompensa">
+              <summary>Editar</summary>
+              <form method="post" action="{{ url_for('editar_recompensa', id_recompensa=r.id) }}" class="formulario-linha">
+                <label>Nome
+                  <input type="text" name="nome" value="{{ r.nome }}" required>
+                </label>
+                <label>Custo (XP)
+                  <input type="number" name="custo" min="1" step="1" value="{{ r.custo }}" required>
+                </label>
+                <button type="submit" class="secundario">Salvar</button>
+              </form>
+            </details>
+          </li>
+        {% endfor %}
+      </ul>
+    {% else %}
+      <p class="vazio">Nenhuma Recompensa cadastrada.</p>
+    {% endif %}
+  </section>
+
+  <section>
+    <h2>Histórico de Resgates</h2>
+    {% if resgates %}
+      <table class="resgates">
+        <thead>
+          <tr><th>Data</th><th>Recompensa</th><th class="numero">Custo</th></tr>
+        </thead>
+        <tbody>
+          {% for r in resgates %}
+            <tr>
+              <td>{{ r.data | data_hora }}</td>
+              <td>{{ r.nome }}</td>
+              <td class="numero gasto">{{ (-r.custo) | xp_assinado }}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    {% else %}
+      <p class="vazio">Nenhum Resgate ainda.</p>
+    {% endif %}
+  </section>
+
   <section>
     <h2>Conquistas</h2>
     <ul class="conquistas">
