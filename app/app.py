@@ -3,12 +3,20 @@
 Nenhuma regra de negócio mora aqui.
 """
 
-from datetime import datetime
+from datetime import datetime, time
 from pathlib import Path
 
 from flask import Flask, abort, redirect, render_template, request, url_for
 
-from organizador import DIFICULDADES, Organizador, RegraViolada
+from organizador import (
+    DIAS,
+    DIFICULDADES,
+    N_VEZES,
+    NOMES_DIAS,
+    Organizador,
+    RegraViolada,
+    descrever_recorrencia,
+)
 from repositorio import RepositorioJSON
 
 CAMINHO_DADOS = Path(__file__).resolve().parent / "dados.json"
@@ -26,7 +34,6 @@ NAVEGACAO = [
 
 # Telas ainda não implementadas: endpoint -> (url, título).
 PLACEHOLDERS = {
-    "atividades": ("/atividades", "Atividades"),
     "planejar_semana": ("/planejar-semana", "Planejar Semana"),
     "graficos": ("/graficos", "Gráficos"),
     "recompensas": ("/recompensas", "Recompensas"),
@@ -312,6 +319,128 @@ def create_app(caminho_dados=CAMINHO_DADOS):
     @app.post("/eventos/<id_evento>/desmarcar-presenca")
     def desmarcar_presenca(id_evento):
         return acao_presenca(id_evento, lambda org, i, m: org.desmarcar_presenca(i, m))
+
+    # ---- Atividades -------------------------------------------------
+
+    app.add_template_filter(descrever_recorrencia, "recorrencia")
+
+    def ler_atividade():
+        """(título, Recorrência, horário) a partir do formulário."""
+        modo = request.form.get("modo", "")
+        recorrencia = {"modo": modo}
+        if modo == N_VEZES:
+            try:
+                recorrencia["n"] = int(request.form.get("n", "").strip())
+            except ValueError:
+                raise RegraViolada('Em "N vezes por semana", N precisa ser um inteiro entre 1 e 7.')
+        elif modo == DIAS:
+            try:
+                recorrencia["dias"] = [int(d) for d in request.form.getlist("dias")]
+            except ValueError:
+                raise RegraViolada("Dia da semana inválido na Recorrência.")
+        texto = request.form.get("horario", "").strip()
+        horario = None
+        if texto:
+            try:
+                horario = time.fromisoformat(texto)
+            except ValueError:
+                raise RegraViolada("Horário inválido: informe hora e minuto.")
+        return request.form.get("titulo", ""), recorrencia, horario
+
+    def formulario_atividade(formulario):
+        """Dicionário para os campos do formulário (aceita request.form)."""
+        if formulario is None:
+            return {"modo": "todos_os_dias", "n": "", "dias": [], "titulo": "", "horario": ""}
+        if hasattr(formulario, "getlist"):
+            dados = formulario.to_dict()
+            dados["dias"] = formulario.getlist("dias")
+            return dados
+        return formulario
+
+    def contexto_atividade(formulario):
+        return {"formulario": formulario_atividade(formulario), "nomes_dias": NOMES_DIAS}
+
+    def tela_atividades(erro=None, formulario=None, status=200):
+        momento = agora()
+        org = carregar(momento)
+        atividades = org.listar_atividades(momento)
+        html = render_template(
+            "atividades.html",
+            ativas=[a for a in atividades if not a["arquivada"]],
+            arquivadas=[a for a in atividades if a["arquivada"]],
+            erro=erro,
+            **contexto_atividade(formulario),
+        )
+        return html, status
+
+    @app.get("/atividades")
+    def atividades():
+        return tela_atividades()
+
+    @app.post("/atividades")
+    def criar_atividade():
+        momento = agora()
+        org = carregar(momento)
+        try:
+            titulo, recorrencia, horario = ler_atividade()
+            org.criar_atividade(titulo, recorrencia, momento, horario=horario)
+        except RegraViolada as erro:
+            return tela_atividades(str(erro), request.form, status=422)
+        repositorio.salvar(org.estado)
+        return redirect(url_for("atividades"))
+
+    def tela_editar_atividade(org, momento, id_atividade, erro=None, formulario=None, status=200):
+        try:
+            atividade = org.obter_atividade(id_atividade, momento)
+        except RegraViolada:
+            abort(404)
+        if formulario is None:
+            versao = atividade["agendada"] or atividade["vigente"]
+            rec = versao["recorrencia"]
+            formulario = {
+                "titulo": atividade["titulo"],
+                "modo": rec["modo"],
+                "n": str(rec.get("n", "")),
+                "dias": [str(d) for d in rec.get("dias", [])],
+                "horario": versao["horario"] or "",
+            }
+        html = render_template(
+            "editar_atividade.html",
+            atividade=atividade,
+            erro=erro,
+            **contexto_atividade(formulario),
+        )
+        return html, status
+
+    @app.get("/atividades/<id_atividade>/editar")
+    def editar_atividade(id_atividade):
+        momento = agora()
+        return tela_editar_atividade(carregar(momento), momento, id_atividade)
+
+    @app.post("/atividades/<id_atividade>/editar")
+    def salvar_edicao_atividade(id_atividade):
+        momento = agora()
+        org = carregar(momento)
+        try:
+            titulo, recorrencia, horario = ler_atividade()
+            org.editar_atividade(id_atividade, titulo, recorrencia, horario, momento)
+        except RegraViolada as erro:
+            return tela_editar_atividade(
+                org, momento, id_atividade, str(erro), request.form, status=422
+            )
+        repositorio.salvar(org.estado)
+        return redirect(url_for("atividades"))
+
+    @app.post("/atividades/<id_atividade>/arquivar")
+    def arquivar_atividade(id_atividade):
+        momento = agora()
+        org = carregar(momento)
+        try:
+            org.arquivar_atividade(id_atividade, momento)
+        except RegraViolada as erro:
+            return tela_atividades(str(erro), status=422)
+        repositorio.salvar(org.estado)
+        return redirect(url_for("atividades"))
 
     def registrar_placeholder(endpoint, url, titulo):
         def tela():

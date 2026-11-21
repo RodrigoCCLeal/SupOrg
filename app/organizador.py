@@ -12,7 +12,7 @@ Datas e horas são guardadas no estado como texto ISO 8601
 import calendar
 import copy
 import uuid
-from datetime import datetime, timedelta
+from datetime import date, datetime, time, timedelta
 
 VERSAO_FORMATO = 1
 
@@ -34,6 +34,16 @@ JANELA_TELA_INICIAL = timedelta(days=7)
 JANELA_PRESENCA = timedelta(days=7)
 
 
+# Modos de Recorrência de uma Atividade.
+TODOS_OS_DIAS = "todos_os_dias"
+N_VEZES = "n_vezes"
+DIAS = "dias"
+MODOS_RECORRENCIA = (TODOS_OS_DIAS, N_VEZES, DIAS)
+
+# Dias da semana na numeração da Recorrência "Dias": 0 = domingo ... 6 = sábado.
+NOMES_DIAS = ["dom", "seg", "ter", "qua", "qui", "sex", "sáb"]
+
+
 class RegraViolada(Exception):
     """Ação recusada por uma regra do domínio (mensagem em português)."""
 
@@ -44,6 +54,7 @@ def estado_vazio():
         "tarefas": [],
         "registros_conclusao": [],
         "eventos": [],
+        "atividades": [],
         "ultimo_processamento": None,
     }
 
@@ -75,6 +86,57 @@ def _dias_do_evento(evento):
     return dias
 
 
+def numero_do_dia(dia):
+    """Número do dia da semana na Recorrência "Dias" (0 = domingo ... 6 = sábado)."""
+    return (dia.weekday() + 1) % 7
+
+
+def inicio_da_semana(dia):
+    """Domingo da Semana (domingo a sábado) que contém `dia` (date)."""
+    return dia - timedelta(days=numero_do_dia(dia))
+
+
+def descrever_recorrencia(recorrencia):
+    """Texto curto da Recorrência, para exibição."""
+    modo = recorrencia["modo"]
+    if modo == TODOS_OS_DIAS:
+        return "Todos os dias"
+    if modo == N_VEZES:
+        n = recorrencia["n"]
+        return f"{n} vez por semana" if n == 1 else f"{n} vezes por semana"
+    return "Dias: " + ", ".join(NOMES_DIAS[d] for d in recorrencia["dias"])
+
+
+def _validar_recorrencia(recorrencia):
+    """Devolve uma cópia normalizada da Recorrência ou levanta RegraViolada."""
+    if not isinstance(recorrencia, dict) or recorrencia.get("modo") not in MODOS_RECORRENCIA:
+        raise RegraViolada(
+            'Escolha uma Recorrência: "Todos os dias", "N vezes por semana" ou "Dias".'
+        )
+    modo = recorrencia["modo"]
+    if modo == TODOS_OS_DIAS:
+        return {"modo": modo}
+    if modo == N_VEZES:
+        n = recorrencia.get("n")
+        if type(n) is not int or not 1 <= n <= 7:
+            raise RegraViolada('Em "N vezes por semana", N precisa ser um inteiro entre 1 e 7.')
+        return {"modo": modo, "n": n}
+    dias = recorrencia.get("dias") or []
+    if any(type(d) is not int or not 0 <= d <= 6 for d in dias):
+        raise RegraViolada("Dia da semana inválido na Recorrência.")
+    if not dias:
+        raise RegraViolada('Em "Dias", escolha ao menos um dia da semana.')
+    return {"modo": modo, "dias": sorted(set(dias))}
+
+
+def _validar_horario(horario):
+    if horario is None:
+        return None
+    if not isinstance(horario, time):
+        raise RegraViolada("Horário inválido.")
+    return horario.strftime("%H:%M")
+
+
 class Organizador:
     def __init__(self, estado=None):
         self._estado = copy.deepcopy(estado) if estado is not None else estado_vazio()
@@ -82,6 +144,7 @@ class Organizador:
         self._estado.setdefault("tarefas", [])
         self._estado.setdefault("registros_conclusao", [])
         self._estado.setdefault("eventos", [])
+        self._estado.setdefault("atividades", [])
         self._estado.setdefault("ultimo_processamento", None)
         # Tolerância a estados gravados antes da issue 02.
         for tarefa in self._estado["tarefas"]:
@@ -285,6 +348,157 @@ class Organizador:
     def eventos_do_dia(self, dia, agora=None):
         """Eventos que tocam o dia `dia` (date), em ordem de horário."""
         return [e for e in self.listar_eventos(agora) if dia in _dias_do_evento(e)]
+
+    # ---- Atividades -------------------------------------------------
+    #
+    # Cada Atividade guarda `versoes`: o histórico da Recorrência e do
+    # horário, em ordem de `desde` (data ISO). A versão vigente num dia é a
+    # última com `desde` <= dia. A primeira versão começa no dia da criação;
+    # edições criam uma versão que começa no dia seguinte.
+
+    def criar_atividade(self, titulo, recorrencia, agora, horario=None):
+        titulo = self._validar_titulo_atividade(titulo)
+        recorrencia = _validar_recorrencia(recorrencia)
+        horario = _validar_horario(horario)
+        hoje = agora.date().isoformat()
+        atividade = {
+            "id": uuid.uuid4().hex,
+            "titulo": titulo,
+            "criada_em": _para_texto(agora),
+            "inicio": hoje,
+            "arquivada_em": None,
+            "tags": [],
+            "versoes": [{"desde": hoje, "recorrencia": recorrencia, "horario": horario}],
+        }
+        self._estado["atividades"].append(atividade)
+        return atividade["id"]
+
+    def editar_atividade(self, id_atividade, titulo, recorrencia, horario, agora):
+        """Título muda já; Recorrência e horário valem a partir do dia seguinte."""
+        atividade = self._atividade(id_atividade)
+        if atividade["arquivada_em"] is not None:
+            raise RegraViolada("Esta Atividade está arquivada e não pode ser editada.")
+        titulo = self._validar_titulo_atividade(titulo)
+        recorrencia = _validar_recorrencia(recorrencia)
+        horario = _validar_horario(horario)
+        amanha = (agora.date() + timedelta(days=1)).isoformat()
+        # Descarta edições ainda não vigentes (feitas hoje); a última vence.
+        versoes = [v for v in atividade["versoes"] if v["desde"] < amanha] or atividade["versoes"][:1]
+        vigente = versoes[-1]
+        if (vigente["recorrencia"], vigente["horario"]) != (recorrencia, horario):
+            versoes.append({"desde": amanha, "recorrencia": recorrencia, "horario": horario})
+        atividade["titulo"] = titulo
+        atividade["versoes"] = versoes
+
+    def arquivar_atividade(self, id_atividade, agora):
+        """Para de gerar Ocorrências depois do dia do arquivamento (que ainda conta)."""
+        atividade = self._atividade(id_atividade)
+        if atividade["arquivada_em"] is not None:
+            raise RegraViolada("Esta Atividade já está arquivada.")
+        hoje = agora.date().isoformat()
+        atividade["versoes"] = [v for v in atividade["versoes"] if v["desde"] <= hoje] or atividade["versoes"][:1]
+        atividade["arquivada_em"] = _para_texto(agora)
+
+    def listar_atividades(self, agora=None):
+        """Atividades em ordem de criação, com campos derivados.
+
+        - `arquivada` (bool);
+        - `vigente`: versão ({desde, recorrencia, horario}) que vale hoje
+          (ou a última, sem `agora`; a primeira, se hoje for antes do início);
+        - `agendada`: versão que passa a valer depois de hoje, ou None.
+        """
+        atividades = copy.deepcopy(self._estado["atividades"])
+        for atividade in atividades:
+            versoes = atividade["versoes"]
+            atividade["arquivada"] = atividade["arquivada_em"] is not None
+            if agora is None:
+                atividade["vigente"], atividade["agendada"] = versoes[-1], None
+                continue
+            hoje = agora.date().isoformat()
+            ate_hoje = [v for v in versoes if v["desde"] <= hoje]
+            futuras = [v for v in versoes if v["desde"] > hoje]
+            atividade["vigente"] = ate_hoje[-1] if ate_hoje else versoes[0]
+            atividade["agendada"] = futuras[-1] if futuras and ate_hoje else None
+        return atividades
+
+    def obter_atividade(self, id_atividade, agora=None):
+        for atividade in self.listar_atividades(agora):
+            if atividade["id"] == id_atividade:
+                return atividade
+        raise RegraViolada("Atividade não encontrada.")
+
+    def historico_recorrencia(self, id_atividade):
+        """Cópia de `versoes` da Atividade (ordem de `desde`)."""
+        return copy.deepcopy(self._atividade(id_atividade)["versoes"])
+
+    def versao_no_dia(self, id_atividade, dia):
+        """Versão ({desde, recorrencia, horario}) que vale no dia `dia` (date).
+
+        None se o dia é anterior ao início ou posterior ao dia do arquivamento.
+        """
+        return copy.deepcopy(self._versao_no_dia(self._atividade(id_atividade), dia))
+
+    def dia_previsto(self, id_atividade, dia):
+        """Se a Atividade pode ter Ocorrência no dia: ativa e, em "Dias", dia marcado."""
+        return self._dia_previsto(self._atividade(id_atividade), dia)
+
+    def previstas_na_semana(self, id_atividade, dia):
+        """Quantidade de Ocorrências previstas na Semana que contém `dia`.
+
+        Conta só os dias ativos (a partir do início e até o arquivamento).
+        "Todos os dias" e "Dias": um por dia previsto. "N vezes": em cada
+        trecho da Semana regido por uma mesma versão, min(N, dias ativos do trecho).
+        """
+        atividade = self._atividade(id_atividade)
+        domingo = inicio_da_semana(dia)
+        total = 0
+        trechos = {}  # desde -> [N, dias ativos] das versões "N vezes"
+        for i in range(7):
+            d = domingo + timedelta(days=i)
+            versao = self._versao_no_dia(atividade, d)
+            if versao is None:
+                continue
+            if versao["recorrencia"]["modo"] == N_VEZES:
+                trecho = trechos.setdefault(versao["desde"], [versao["recorrencia"]["n"], 0])
+                trecho[1] += 1
+            elif self._dia_previsto(atividade, d):
+                total += 1
+        return total + sum(min(n, ativos) for n, ativos in trechos.values())
+
+    @staticmethod
+    def _versao_no_dia(atividade, dia):
+        texto = dia.isoformat()
+        if texto < atividade["inicio"]:
+            return None
+        arquivada_em = _para_data(atividade["arquivada_em"])
+        if arquivada_em is not None and dia > arquivada_em.date():
+            return None
+        vigente = None
+        for versao in atividade["versoes"]:
+            if versao["desde"] <= texto:
+                vigente = versao
+        return vigente
+
+    @classmethod
+    def _dia_previsto(cls, atividade, dia):
+        versao = cls._versao_no_dia(atividade, dia)
+        if versao is None:
+            return False
+        recorrencia = versao["recorrencia"]
+        return recorrencia["modo"] != DIAS or numero_do_dia(dia) in recorrencia["dias"]
+
+    def _atividade(self, id_atividade):
+        for atividade in self._estado["atividades"]:
+            if atividade["id"] == id_atividade:
+                return atividade
+        raise RegraViolada("Atividade não encontrada.")
+
+    @staticmethod
+    def _validar_titulo_atividade(titulo):
+        titulo = (titulo or "").strip()
+        if not titulo:
+            raise RegraViolada("Informe um título para a Atividade.")
+        return titulo
 
     # ---- Consultas --------------------------------------------------
 

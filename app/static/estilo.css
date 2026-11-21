@@ -169,3 +169,10 @@ button.perigo { background: var(--superficie); color: var(--erro); border: 1px s
 .dia h3 { font-size: 1rem; margin: 1.25rem 0 0.5rem; }
 .anteriores { margin-top: 2rem; }
 .anteriores summary { cursor: pointer; font-weight: 600; color: var(--suave); }
+
+/* Atividades */
+.recorrencia { border: 1px solid var(--borda); border-radius: 6px; padding: 0.5rem 0.75rem; display: grid; gap: 0.4rem; }
+.recorrencia .opcao { display: flex; align-items: center; gap: 0.4rem; flex-wrap: wrap; }
+.campo-n { width: 4rem; }
+.dia-semana { display: inline-flex; align-items: center; gap: 0.2rem; }
+.item-arquivada { opacity: 0.75; }

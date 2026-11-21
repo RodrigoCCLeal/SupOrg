@@ -1,0 +1,34 @@
+      <label>Título
+        <input type="text" name="titulo" value="{{ formulario.get('titulo', '') }}" required>
+      </label>
+      <fieldset class="recorrencia">
+        <legend>Recorrência</legend>
+        {% set modo = formulario.get('modo', 'todos_os_dias') %}
+        <label class="opcao">
+          <input type="radio" name="modo" value="todos_os_dias" {% if modo == 'todos_os_dias' %}checked{% endif %}>
+          Todos os dias
+        </label>
+        <label class="opcao">
+          <input type="radio" name="modo" value="n_vezes" {% if modo == 'n_vezes' %}checked{% endif %}>
+          <input type="number" name="n" min="1" max="7" step="1" class="campo-n"
+                 value="{{ formulario.get('n', '') }}" aria-label="N (1 a 7)">
+          vezes por semana
+        </label>
+        <div class="opcao">
+          <label class="opcao">
+            <input type="radio" name="modo" value="dias" {% if modo == 'dias' %}checked{% endif %}>
+            Dias:
+          </label>
+          {% set marcados = formulario.get('dias', []) %}
+          {% for nome in nomes_dias %}
+            <label class="dia-semana">
+              <input type="checkbox" name="dias" value="{{ loop.index0 }}"
+                     {% if loop.index0 | string in marcados %}checked{% endif %}>
+              {{ nome }}
+            </label>
+          {% endfor %}
+        </div>
+      </fieldset>
+      <label>Horário (opcional)
+        <input type="time" name="horario" value="{{ formulario.get('horario', '') }}">
+      </label>

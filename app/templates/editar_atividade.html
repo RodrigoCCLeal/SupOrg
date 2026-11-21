@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block titulo %}Editar Atividade{% endblock %}
+{% block conteudo %}
+  <h1>Editar Atividade</h1>
+
+  <section class="cartao">
+    {% if erro %}<p class="erro" role="alert">{{ erro }}</p>{% endif %}
+    <p class="descricao">Mudanças na Recorrência ou no horário valem a partir de amanhã; os dias anteriores e o de hoje não mudam.</p>
+    <form method="post" action="{{ url_for('salvar_edicao_atividade', id_atividade=atividade.id) }}" class="formulario">
+      {% include "_campos_atividade.html" %}
+      <div class="acoes">
+        <button type="submit">Salvar</button>
+        <a href="{{ url_for('atividades') }}">Cancelar</a>
+      </div>
+    </form>
+  </section>
+{% endblock %}

@@ -1,0 +1,63 @@
+{% extends "base.html" %}
+{% block titulo %}Atividades{% endblock %}
+{% macro resumo(v) -%}
+  {{ v.recorrencia | recorrencia }}{% if v.horario %} · às {{ v.horario }}{% endif %}
+{%- endmacro %}
+{% block conteudo %}
+  <h1>Atividades</h1>
+
+  {% if erro %}<p class="erro" role="alert">{{ erro }}</p>{% endif %}
+
+  <section class="cartao">
+    <h2>Nova Atividade</h2>
+    <form method="post" action="{{ url_for('criar_atividade') }}" class="formulario">
+      {% include "_campos_atividade.html" %}
+      <button type="submit">Criar Atividade</button>
+    </form>
+  </section>
+
+  <section>
+    <h2>Minhas Atividades</h2>
+    {% if ativas %}
+      <ul class="lista">
+        {% for a in ativas %}
+          <li class="item">
+            <div class="item-cabecalho">
+              <strong class="item-titulo">{{ a.titulo }}</strong>
+              <span class="selo">{{ resumo(a.vigente) }}</span>
+            </div>
+            {% if a.agendada %}
+              <p class="prazo">A partir de {{ a.agendada.desde[8:10] }}/{{ a.agendada.desde[5:7] }}: {{ resumo(a.agendada) }}</p>
+            {% endif %}
+            <div class="acoes">
+              <a href="{{ url_for('editar_atividade', id_atividade=a.id) }}">Editar</a>
+              <form method="post" action="{{ url_for('arquivar_atividade', id_atividade=a.id) }}"
+                    onsubmit="return confirm('Arquivar esta Atividade? Ela deixa de gerar Ocorrências a partir de amanhã.');">
+                <button type="submit" class="secundario">Arquivar</button>
+              </form>
+            </div>
+          </li>
+        {% endfor %}
+      </ul>
+    {% else %}
+      <p class="vazio">Nenhuma Atividade ativa.</p>
+    {% endif %}
+  </section>
+
+  {% if arquivadas %}
+    <section class="anteriores">
+      <h2>Arquivadas</h2>
+      <ul class="lista">
+        {% for a in arquivadas %}
+          <li class="item item-arquivada">
+            <div class="item-cabecalho">
+              <strong class="item-titulo">{{ a.titulo }}</strong>
+              <span class="selo">{{ resumo(a.vigente) }}</span>
+            </div>
+            <p class="prazo">Arquivada em {{ a.arquivada_em | data_hora }}</p>
+          </li>
+        {% endfor %}
+      </ul>
+    </section>
+  {% endif %}
+{% endblock %}
