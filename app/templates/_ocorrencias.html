@@ -19,7 +19,8 @@
   <li class="item{% if o.feita %} item-feita{% endif %}">
     <div class="item-cabecalho">
       <strong class="item-titulo">{{ o.titulo }}</strong>
-      {% if o.horario %}<span class="selo">às {{ o.horario }}</span>{% endif %}
+      {% if o.horario %}<span class="selo">às {{ o.horario }}</span>
+      {% elif o.planejada %}<span class="selo" title="Hora encaixada no Planejamento da semana">planejada às {{ o.planejada }}</span>{% endif %}
       {% if o.feita %}<span class="selo selo-concluida">Feita</span>
       {% elif not o.pode_marcar %}<span class="selo" title="Limite de Ocorrências da Semana atingido">Limite da Semana</span>{% endif %}
     </div>

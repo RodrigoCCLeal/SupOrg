@@ -35,7 +35,6 @@ NAVEGACAO = [
 
 # Telas ainda não implementadas: endpoint -> (url, título).
 PLACEHOLDERS = {
-    "planejar_semana": ("/planejar-semana", "Planejar Semana"),
     "graficos": ("/graficos", "Gráficos"),
     "recompensas": ("/recompensas", "Recompensas"),
     "lista_de_compras": ("/lista-de-compras", "Lista de Compras"),
@@ -482,6 +481,87 @@ def create_app(caminho_dados=CAMINHO_DADOS):
     @app.template_filter("dia_curto")
     def dia_curto(dia):
         return f"{NOMES_DIAS[numero_do_dia(dia)]} {dia.strftime('%d/%m')}"
+
+    # ---- Planejamento da semana -------------------------------------
+    # Formulários de clicar e escolher (sem JavaScript, ADR 0001). O campo
+    # `semana` ("atual" | "proxima") diz para qual Semana voltar.
+
+    SEMANAS = ("atual", "proxima")
+
+    def ler_semana(texto):
+        return texto if texto in SEMANAS else "atual"
+
+    def ler_hora(texto):
+        texto = (texto or "").strip()
+        if not texto:
+            return None
+        try:
+            return time.fromisoformat(texto)
+        except ValueError:
+            raise RegraViolada("Hora inválida: informe hora e minuto.")
+
+    def tela_planejar(semana="atual", erro=None, status=200):
+        momento = agora()
+        org = carregar(momento)
+        atual, proxima = org.semanas_planejaveis(momento)
+        plano = org.planejamento_semana(proxima if semana == "proxima" else atual, momento)
+        html = render_template(
+            "planejar_semana.html",
+            plano=plano,
+            semana=semana,
+            hoje=momento.date(),
+            erro=erro,
+        )
+        return html, status
+
+    @app.get("/planejar-semana")
+    def planejar_semana():
+        return tela_planejar(ler_semana(request.args.get("semana")))
+
+    def acao_planejamento(acao):
+        semana = ler_semana(request.form.get("semana"))
+        momento = agora()
+        org = carregar(momento)
+        try:
+            acao(org, momento)
+        except RegraViolada as erro:
+            return tela_planejar(semana, str(erro), status=422)
+        repositorio.salvar(org.estado)
+        return redirect(url_for("planejar_semana", semana=semana))
+
+    @app.post("/planejar-semana/ocorrencias/encaixar")
+    def encaixar_ocorrencia():
+        f = request.form
+        return acao_planejamento(lambda org, m: org.encaixar_ocorrencia(
+            f.get("atividade_id", ""), ler_dia(f.get("dia")), ler_hora(f.get("hora")), m
+        ))
+
+    @app.post("/planejar-semana/ocorrencias/mover")
+    def mover_ocorrencia():
+        f = request.form
+        return acao_planejamento(lambda org, m: org.mover_ocorrencia(
+            f.get("atividade_id", ""), ler_dia(f.get("de")), ler_dia(f.get("dia")),
+            ler_hora(f.get("hora")), m,
+        ))
+
+    @app.post("/planejar-semana/ocorrencias/desencaixar")
+    def desencaixar_ocorrencia():
+        f = request.form
+        return acao_planejamento(lambda org, m: org.desencaixar_ocorrencia(
+            f.get("atividade_id", ""), ler_dia(f.get("dia")), m
+        ))
+
+    @app.post("/planejar-semana/tarefas/encaixar")
+    def encaixar_tarefa():
+        f = request.form
+        return acao_planejamento(lambda org, m: org.encaixar_tarefa(
+            f.get("tarefa_id", ""), ler_dia(f.get("dia")), m
+        ))
+
+    @app.post("/planejar-semana/tarefas/desencaixar")
+    def desencaixar_tarefa():
+        f = request.form
+        return acao_planejamento(lambda org, m: org.desencaixar_tarefa(f.get("tarefa_id", ""), m))
 
     def registrar_placeholder(endpoint, url, titulo):
         def tela():

@@ -8,15 +8,18 @@
       <strong class="item-titulo">{{ t.titulo }}</strong>
       <span class="selo">{{ t.dificuldade }}</span>
       {% if t.atrasada %}<span class="selo selo-atrasada">Atrasada</span>{% endif %}
+      {% if t.concluida %}<span class="selo selo-concluida">Concluída</span>{% endif %}
     </div>
-    <p class="prazo">Prazo: {{ t.prazo | data_hora }}</p>
+    {% if t.prazo %}<p class="prazo">Prazo: {{ t.prazo | data_hora }}</p>{% endif %}
     {% if t.descricao %}<p class="descricao">{{ t.descricao }}</p>{% endif %}
+    {% if not t.concluida %}
     <div class="acoes">
       <form method="post" action="{{ url_for('concluir_tarefa', id_tarefa=t.id) }}">
         <input type="hidden" name="voltar" value="inicio">
         <button type="submit">Concluir</button>
       </form>
     </div>
+    {% endif %}
   </li>
 {% endmacro %}
 {% block conteudo %}
@@ -43,6 +46,17 @@
       </ul>
     {% else %}
       <p class="vazio">Nenhuma Ocorrência prevista para hoje. Veja suas <a href="{{ url_for('atividades') }}">Atividades</a>.</p>
+    {% endif %}
+  </section>
+
+  <section>
+    <h2>Tarefas planejadas para hoje</h2>
+    {% if tela.tarefas_planejadas %}
+      <ul class="lista">
+        {% for t in tela.tarefas_planejadas %}{{ item_tarefa(t) }}{% endfor %}
+      </ul>
+    {% else %}
+      <p class="vazio">Nenhuma Tarefa planejada para hoje. Inclua Tarefas em dias em <a href="{{ url_for('planejar_semana') }}">Planejar Semana</a>.</p>
     {% endif %}
   </section>
 

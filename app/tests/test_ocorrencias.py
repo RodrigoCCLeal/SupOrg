@@ -291,6 +291,7 @@ def test_tela_inicial_item_de_ocorrencia():
         "titulo": "Ler",
         "dia": HOJE,
         "horario": "07:30",
+        "planejada": None,
         "feita": False,
         "pode_marcar": True,
     }

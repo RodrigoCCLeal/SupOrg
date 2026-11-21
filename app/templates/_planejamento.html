@@ -1,0 +1,95 @@
+{# Formulários do Planejamento da semana (issue 08).
+   Funcionam sem JavaScript; a issue 09 (arrastar e soltar) deve apenas
+   preencher `dia`/`hora` destes mesmos formulários e enviá-los.
+   Convenções para o JS: itens arrastáveis têm a classe `encaixavel` e os
+   atributos data-tipo ("ocorrencia" | "tarefa"), data-atividade-id /
+   data-tarefa-id, data-dia (ISO; vazio na bandeja de "N vezes") e
+   data-dias-possiveis (ISO separados por espaço). Células da grade têm
+   data-dia e data-hora ("HH:00"); a faixa de Tarefas do dia tem só data-dia. #}
+
+{% macro escolha_dia(dias_possiveis, selecionado=None) %}
+  {% if dias_possiveis | length == 1 %}
+    <input type="hidden" name="dia" value="{{ dias_possiveis[0].isoformat() }}">
+    <span class="dia-fixo">{{ dias_possiveis[0] | dia_curto }}</span>
+  {% else %}
+    <label>Dia
+      <select name="dia" required>
+        {% for d in dias_possiveis %}
+          <option value="{{ d.isoformat() }}" {% if d == selecionado %}selected{% endif %}>{{ d | dia_curto }}</option>
+        {% endfor %}
+      </select>
+    </label>
+  {% endif %}
+{% endmacro %}
+
+{% macro attrs_ocorrencia(o) -%}
+  data-tipo="ocorrencia" data-atividade-id="{{ o.atividade_id }}" data-modo="{{ o.modo }}"
+  data-dia="{{ o.dia.isoformat() if o.dia else '' }}"
+  data-dias-possiveis="{% for d in o.dias_possiveis %}{{ d.isoformat() }}{% if not loop.last %} {% endif %}{% endfor %}"
+{%- endmacro %}
+
+{# Ocorrência na bandeja: escolher hora (e dia, em "N vezes"). #}
+{% macro bandeja_ocorrencia(b, semana) %}
+  <li class="item encaixavel" {{ attrs_ocorrencia(b) }}>
+    <div class="item-cabecalho">
+      <strong class="item-titulo">{{ b.titulo }}</strong>
+      <span class="selo">{{ "N vezes" if b.modo == "n_vezes" else "Todos os dias" if b.modo == "todos_os_dias" else "Dias" }}</span>
+      {% if b.feita %}<span class="selo selo-concluida">Feita</span>{% endif %}
+    </div>
+    <form method="post" action="{{ url_for('encaixar_ocorrencia') }}" class="form-planejamento form-encaixar-ocorrencia">
+      <input type="hidden" name="atividade_id" value="{{ b.atividade_id }}">
+      <input type="hidden" name="semana" value="{{ semana }}">
+      {{ escolha_dia(b.dias_possiveis) }}
+      <label>Hora <input type="time" name="hora" required></label>
+      <button type="submit">Encaixar</button>
+    </form>
+  </li>
+{% endmacro %}
+
+{# Ocorrência encaixada na grade: mover (hora; dia em "N vezes") ou devolver. #}
+{% macro encaixada_ocorrencia(o, semana) %}
+  <div class="bloco bloco-encaixado encaixavel{% if o.feita %} bloco-feito{% endif %}" {{ attrs_ocorrencia(o) }} data-hora="{{ o.hora }}">
+    <details>
+      <summary><span class="bloco-hora">{{ o.hora }}</span> {{ o.titulo }}{% if o.feita %} ✓{% endif %}</summary>
+      <form method="post" action="{{ url_for('mover_ocorrencia') }}" class="form-planejamento form-mover-ocorrencia">
+        <input type="hidden" name="atividade_id" value="{{ o.atividade_id }}">
+        <input type="hidden" name="de" value="{{ o.dia.isoformat() }}">
+        <input type="hidden" name="semana" value="{{ semana }}">
+        {{ escolha_dia(o.dias_possiveis, o.dia) }}
+        <label>Hora <input type="time" name="hora" value="{{ o.hora }}" required></label>
+        <button type="submit">Mover</button>
+      </form>
+      <form method="post" action="{{ url_for('desencaixar_ocorrencia') }}" class="form-desencaixar-ocorrencia">
+        <input type="hidden" name="atividade_id" value="{{ o.atividade_id }}">
+        <input type="hidden" name="dia" value="{{ o.dia.isoformat() }}">
+        <input type="hidden" name="semana" value="{{ semana }}">
+        <button type="submit" class="secundario">Devolver à bandeja</button>
+      </form>
+    </details>
+  </div>
+{% endmacro %}
+
+{# Tarefa: incluir num dia (sem hora), mover ou devolver. #}
+{% macro form_encaixar_tarefa(t, dias, semana, selecionado=None, rotulo="Incluir") %}
+  <form method="post" action="{{ url_for('encaixar_tarefa') }}" class="form-planejamento form-encaixar-tarefa">
+    <input type="hidden" name="tarefa_id" value="{{ t.id }}">
+    <input type="hidden" name="semana" value="{{ semana }}">
+    {{ escolha_dia(dias, selecionado) }}
+    <button type="submit">{{ rotulo }}</button>
+  </form>
+{% endmacro %}
+
+{% macro encaixada_tarefa(t, dia, dias, semana) %}
+  <div class="bloco bloco-tarefa encaixavel{% if t.concluida %} bloco-feito{% endif %}"
+       data-tipo="tarefa" data-tarefa-id="{{ t.id }}" data-dia="{{ dia.isoformat() }}">
+    <details>
+      <summary>{{ t.titulo }}{% if t.concluida %} ✓{% endif %}</summary>
+      {{ form_encaixar_tarefa(t, dias, semana, dia, "Mover") }}
+      <form method="post" action="{{ url_for('desencaixar_tarefa') }}" class="form-desencaixar-tarefa">
+        <input type="hidden" name="tarefa_id" value="{{ t.id }}">
+        <input type="hidden" name="semana" value="{{ semana }}">
+        <button type="submit" class="secundario">Devolver à bandeja</button>
+      </form>
+    </details>
+  </div>
+{% endmacro %}

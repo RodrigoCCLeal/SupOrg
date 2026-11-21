@@ -185,3 +185,35 @@ button.perigo { background: var(--superficie); color: var(--erro); border: 1px s
 .ocorrencias-janela button.dia-ocorrencia { background: var(--superficie); color: var(--destaque); border: 1px solid var(--destaque); }
 .ocorrencias-janela button.dia-feito { background: #2b8a3e; color: #ffffff; border-color: #2b8a3e; }
 .dia-bloqueado { color: var(--suave); border: 1px dashed var(--borda); }
+
+/* Planejar Semana (issue 08) */
+.abas { display: flex; align-items: center; gap: 0.5rem; margin-bottom: 1rem; }
+.abas a { padding: 0.35rem 0.8rem; border-radius: 6px; border: 1px solid var(--borda); background: var(--superficie); text-decoration: none; }
+.abas a.ativo { background: var(--destaque); color: var(--destaque-texto); border-color: var(--destaque); }
+.planejamento { display: grid; grid-template-columns: minmax(0, 1fr) 280px; gap: 1.25rem; align-items: start; }
+.grade-rolagem { overflow-x: auto; }
+.grade { border-collapse: collapse; width: 100%; min-width: 760px; background: var(--superficie); font-size: 0.82rem; table-layout: fixed; }
+.grade th, .grade td { border: 1px solid var(--borda); vertical-align: top; padding: 0.2rem; }
+.grade thead th { background: var(--fundo); position: sticky; top: 0; }
+.grade th.hoje, .grade td.hoje { background: #eef2ff; }
+.coluna-hora { width: 4.2rem; color: var(--suave); font-weight: 400; text-align: right; }
+.celula { height: 2rem; }
+.faixa-tarefas td { background: #fafbfc; }
+.bloco { border-radius: 4px; padding: 0.1rem 0.3rem; margin-bottom: 0.15rem; overflow-wrap: anywhere; }
+.bloco summary { cursor: pointer; }
+.bloco form { display: grid; gap: 0.25rem; margin: 0.3rem 0; }
+.bloco button { padding: 0.2rem 0.5rem; font-size: 0.8rem; }
+.bloco-hora { font-weight: 600; }
+.bloco-fixo { background: #e9ecef; color: var(--texto); border-left: 3px solid var(--suave); }
+.bloco-evento { border-left-color: #7048e8; }
+.bloco-sobreposicao { border-left-color: #e67700; }
+.bloco-encaixado { background: #e7f5ff; border-left: 3px solid var(--destaque); }
+.bloco-tarefa { background: #fff9db; border-left: 3px solid #f08c00; }
+.bloco-feito { opacity: 0.6; }
+.bandeja { background: var(--superficie); border: 1px solid var(--borda); border-radius: 8px; padding: 0.75rem 1rem; }
+.bandeja h2 { margin-top: 0; font-size: 1.1rem; }
+.bandeja h3 { font-size: 0.95rem; margin: 1rem 0 0.5rem; }
+.form-planejamento { display: flex; flex-wrap: wrap; align-items: end; gap: 0.4rem; margin-top: 0.4rem; font-size: 0.85rem; }
+.form-planejamento label { display: grid; gap: 0.1rem; }
+.form-planejamento input, .form-planejamento select { font: inherit; padding: 0.2rem 0.3rem; border: 1px solid var(--borda); border-radius: 4px; }
+.dia-fixo { font-weight: 600; padding-bottom: 0.25rem; }

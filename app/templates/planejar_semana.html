@@ -1,0 +1,87 @@
+{% extends "base.html" %}
+{% from "_planejamento.html" import bandeja_ocorrencia, encaixada_ocorrencia, encaixada_tarefa, form_encaixar_tarefa %}
+{% block titulo %}Planejar Semana{% endblock %}
+{% block conteudo %}
+  <h1>Planejar Semana</h1>
+
+  <nav class="abas" aria-label="Semana">
+    <a href="{{ url_for('planejar_semana', semana='atual') }}" {% if semana == 'atual' %}class="ativo" aria-current="page"{% endif %}>Semana atual</a>
+    <a href="{{ url_for('planejar_semana', semana='proxima') }}" {% if semana == 'proxima' %}class="ativo" aria-current="page"{% endif %}>Próxima Semana</a>
+    <span class="selo">{{ plano.dias[0] | dia_curto }} a {{ plano.dias[-1] | dia_curto }}</span>
+  </nav>
+
+  {% if erro %}<p class="erro" role="alert">{{ erro }}</p>{% endif %}
+
+  <div class="planejamento">
+    <div class="grade-rolagem">
+      <table class="grade" data-semana="{{ plano.semana.isoformat() }}">
+        <thead>
+          <tr>
+            <th scope="col" class="coluna-hora"></th>
+            {% for c in plano.grade %}
+              <th scope="col" class="{% if c.dia == hoje %}hoje{% endif %}">{{ c.dia | dia_curto }}</th>
+            {% endfor %}
+          </tr>
+        </thead>
+        <tbody>
+          <tr class="faixa-tarefas">
+            <th scope="row" class="coluna-hora">Tarefas</th>
+            {% for c in plano.grade %}
+              <td class="celula celula-tarefas" data-dia="{{ c.dia.isoformat() }}">
+                {% for t in c.tarefas %}{{ encaixada_tarefa(t, c.dia, plano.dias, semana) }}{% endfor %}
+              </td>
+            {% endfor %}
+          </tr>
+          {% for h in plano.horas %}
+            {% set hh = "%02d" | format(h) %}
+            <tr>
+              <th scope="row" class="coluna-hora">{{ hh }}:00</th>
+              {% for c in plano.grade %}
+                <td class="celula{% if c.dia == hoje %} hoje{% endif %}" data-dia="{{ c.dia.isoformat() }}" data-hora="{{ hh }}:00">
+                  {% for f in c.fixos if f.inicio[:2] == hh %}
+                    <div class="bloco bloco-fixo bloco-{{ f.tipo }}{% if f.sobreposicao %} bloco-sobreposicao{% endif %}{% if f.feita %} bloco-feito{% endif %}"
+                         title="{{ 'Evento' if f.tipo == 'evento' else 'Atividade com horário fixo' }}">
+                      <span class="bloco-hora">{{ f.inicio }}{% if f.fim %}–{{ f.fim }}{% endif %}</span> {{ f.titulo }}
+                    </div>
+                  {% endfor %}
+                  {% for o in c.ocorrencias if o.hora[:2] == hh %}{{ encaixada_ocorrencia(o, semana) }}{% endfor %}
+                </td>
+              {% endfor %}
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+
+    <aside class="bandeja" aria-label="Bandeja">
+      <h2>Bandeja</h2>
+      <h3>Ocorrências</h3>
+      {% if plano.bandeja %}
+        <ul class="lista">
+          {% for b in plano.bandeja %}{{ bandeja_ocorrencia(b, semana) }}{% endfor %}
+        </ul>
+      {% else %}
+        <p class="vazio">Nada a encaixar. Só Atividades sem horário fixo aparecem aqui.</p>
+      {% endif %}
+
+      <h3>Tarefas</h3>
+      {% if plano.tarefas_bandeja %}
+        <ul class="lista">
+          {% for t in plano.tarefas_bandeja %}
+            <li class="item encaixavel" data-tipo="tarefa" data-tarefa-id="{{ t.id }}" data-dia="">
+              <div class="item-cabecalho">
+                <strong class="item-titulo">{{ t.titulo }}</strong>
+                {% if t.prazo %}<span class="selo">Prazo {{ t.prazo | data_hora }}</span>{% endif %}
+              </div>
+              {% if t.encaixada_em %}<p class="prazo">Planejada para {{ t.encaixada_em | dia_curto }}</p>{% endif %}
+              {{ form_encaixar_tarefa(t, plano.dias, semana) }}
+            </li>
+          {% endfor %}
+        </ul>
+      {% else %}
+        <p class="vazio">Nenhuma Tarefa pendente fora do plano.</p>
+      {% endif %}
+      <p class="prazo">Encaixar não marca nada como feito: marque as Ocorrências em Atividades ou no Início.</p>
+    </aside>
+  </div>
+{% endblock %}

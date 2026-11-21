@@ -58,6 +58,7 @@ def estado_vazio():
         "registros_conclusao": [],
         "eventos": [],
         "atividades": [],
+        "planejamento": {"ocorrencias": [], "tarefas": []},
         "ultimo_processamento": None,
     }
 
@@ -149,6 +150,10 @@ class Organizador:
         self._estado.setdefault("eventos", [])
         self._estado.setdefault("atividades", [])
         self._estado.setdefault("ultimo_processamento", None)
+        # Tolerância a estados gravados antes da issue 08.
+        planejamento = self._estado.setdefault("planejamento", {})
+        planejamento.setdefault("ocorrencias", [])
+        planejamento.setdefault("tarefas", [])
         # Tolerância a estados gravados antes da issue 02.
         for tarefa in self._estado["tarefas"]:
             tarefa.setdefault("prazo", None)
@@ -184,6 +189,7 @@ class Organizador:
                 continue
             restantes.append(tarefa)
         self._estado["tarefas"] = restantes
+        self._limpar_encaixes_de_tarefas()
         self._estado["ultimo_processamento"] = _para_texto(agora)
 
     def ultimo_processamento(self):
@@ -243,6 +249,7 @@ class Organizador:
         if tarefa["concluida_em"] is not None:
             self._registrar_conclusao(tarefa)
         self._estado["tarefas"].remove(tarefa)
+        self._limpar_encaixes_de_tarefas()
 
     def listar_tarefas(self, agora=None):
         """Tarefas existentes, com `concluida` e, se `agora` for dado, `atrasada`."""
@@ -545,22 +552,26 @@ class Organizador:
         """Ocorrências a mostrar no dia (tela inicial).
 
         Entram as Atividades previstas no dia com horário fixo e as de
-        "Todos os dias" e "Dias" sem horário; "N vezes" sem horário só entra
-        se já foi feita no dia (o encaixe no Planejamento vem na issue 08).
-        As com horário vêm primeiro, em ordem de hora; depois as demais, em
-        ordem de criação. Cada item: {atividade_id, titulo, dia, horario,
-        feita, pode_marcar}.
+        "Todos os dias" e "Dias" sem horário (encaixadas ou não); "N vezes"
+        sem horário entra se foi encaixada no dia pelo Planejamento da semana
+        ou se já foi feita no dia. As com hora (fixa ou planejada) vêm
+        primeiro, em ordem de hora; depois as demais, em ordem de criação.
+        Cada item: {atividade_id, titulo, dia, horario, planejada, feita,
+        pode_marcar} — `horario` é o horário fixo e `planejada` a hora do
+        encaixe (ou None).
         """
-        com_horario, sem_horario = [], []
+        com_hora, sem_hora = [], []
         for atividade in self._estado["atividades"]:
             if not self._dia_previsto(atividade, dia):
                 continue
             versao = self._versao_no_dia(atividade, dia)
             situacao = self._situacao_do_dia(atividade, dia, agora)
+            planejada = self._hora_encaixada(atividade, dia)
             if (
                 versao["horario"] is None
                 and versao["recorrencia"]["modo"] == N_VEZES
                 and not situacao["feita"]
+                and planejada is None
             ):
                 continue
             item = {
@@ -568,12 +579,17 @@ class Organizador:
                 "titulo": atividade["titulo"],
                 "dia": dia,
                 "horario": versao["horario"],
+                "planejada": planejada,
                 "feita": situacao["feita"],
                 "pode_marcar": situacao["pode_marcar"],
             }
-            (com_horario if versao["horario"] else sem_horario).append(item)
-        com_horario.sort(key=lambda o: o["horario"])
-        return com_horario + sem_horario
+            hora = versao["horario"] or planejada
+            if hora:
+                com_hora.append((hora, item))
+            else:
+                sem_hora.append(item)
+        com_hora.sort(key=lambda par: par[0])
+        return [item for _, item in com_hora] + sem_hora
 
     def _situacao_do_dia(self, atividade, dia, agora):
         """{dia, previsto, feita, pode_marcar} de uma Atividade num dia."""
@@ -634,6 +650,288 @@ class Organizador:
             raise RegraViolada("Informe um título para a Atividade.")
         return titulo
 
+    # ---- Planejamento da semana -------------------------------------
+    # `planejamento` guarda os encaixes feitos pelo usuário:
+    # - "ocorrencias": [{atividade_id, dia, hora}] — no máximo um por
+    #   Atividade e dia; `dia` em ISO ("AAAA-MM-DD"), `hora` "HH:MM";
+    # - "tarefas": [{tarefa_id, dia}] — no máximo um por Tarefa, sem hora.
+    # Encaixes de Ocorrência de Semanas passadas ficam guardados (histórico).
+    # Um encaixe de Ocorrência só vale se, no dia, a Atividade está prevista
+    # e a versão vigente não tem horário fixo.
+
+    def semanas_planejaveis(self, agora):
+        """Domingos da Semana atual e da próxima (as únicas planejáveis)."""
+        domingo = inicio_da_semana(agora.date())
+        return [domingo, domingo + timedelta(days=7)]
+
+    def encaixar_ocorrencia(self, id_atividade, dia, hora, agora):
+        """Encaixa uma Ocorrência da bandeja no dia `dia` (date) à hora `hora` (time)."""
+        atividade = self._atividade(id_atividade)
+        self._verificar_semana_planejavel(dia, agora)
+        hora = _validar_horario(hora)
+        if hora is None:
+            raise RegraViolada("Informe a hora do encaixe.")
+        versao = self._versao_no_dia(atividade, dia)
+        if versao is None:
+            raise RegraViolada("A Atividade não está ativa neste dia.")
+        if versao["horario"] is not None:
+            raise RegraViolada("Esta Atividade tem horário fixo e não precisa ser encaixada.")
+        if not self._dia_previsto(atividade, dia):
+            raise RegraViolada("Esta Atividade não está prevista neste dia.")
+        if self._encaixe_ocorrencia(id_atividade, dia) is not None:
+            raise RegraViolada("Esta Ocorrência já está encaixada neste dia.")
+        if versao["recorrencia"]["modo"] == N_VEZES:
+            dias_trecho = self._dias_do_trecho(atividade, dia, versao)
+            encaixadas = sum(
+                1 for d in dias_trecho if self._encaixe_ocorrencia(id_atividade, d) is not None
+            )
+            if encaixadas >= min(versao["recorrencia"]["n"], len(dias_trecho)):
+                raise RegraViolada("Todas as Ocorrências desta Semana já foram encaixadas.")
+        encaixes = self._estado["planejamento"]["ocorrencias"]
+        encaixes.append({"atividade_id": id_atividade, "dia": dia.isoformat(), "hora": hora})
+        encaixes.sort(key=lambda e: (e["dia"], e["hora"]))
+
+    def mover_ocorrencia(self, id_atividade, de_dia, dia, hora, agora):
+        """Move um encaixe de `de_dia` para `dia` às `hora`.
+
+        Em "Todos os dias" e "Dias" a Ocorrência fica presa ao seu dia: só a
+        hora muda. Em "N vezes" o dia também pode mudar (inclusive para a
+        outra Semana planejável), respeitando as regras do encaixe.
+        """
+        atividade = self._atividade(id_atividade)
+        self._verificar_semana_planejavel(de_dia, agora)
+        encaixe = self._encaixe_ocorrencia(id_atividade, de_dia)
+        if encaixe is None:
+            raise RegraViolada("Esta Ocorrência não está encaixada neste dia.")
+        versao = self._versao_no_dia(atividade, de_dia)
+        if dia != de_dia and (versao is None or versao["recorrencia"]["modo"] != N_VEZES):
+            raise RegraViolada("Esta Ocorrência fica presa ao seu dia; só a hora pode mudar.")
+        encaixes = self._estado["planejamento"]["ocorrencias"]
+        encaixes.remove(encaixe)
+        try:
+            self.encaixar_ocorrencia(id_atividade, dia, hora, agora)
+        except RegraViolada:
+            encaixes.append(encaixe)
+            encaixes.sort(key=lambda e: (e["dia"], e["hora"]))
+            raise
+
+    def desencaixar_ocorrencia(self, id_atividade, dia, agora):
+        """Devolve à bandeja a Ocorrência encaixada no dia `dia`."""
+        self._atividade(id_atividade)
+        self._verificar_semana_planejavel(dia, agora)
+        encaixe = self._encaixe_ocorrencia(id_atividade, dia)
+        if encaixe is None:
+            raise RegraViolada("Esta Ocorrência não está encaixada neste dia.")
+        self._estado["planejamento"]["ocorrencias"].remove(encaixe)
+
+    def encaixes_de_ocorrencia(self, id_atividade):
+        """Encaixes válidos da Atividade, em ordem de dia: [{atividade_id, dia, hora}]."""
+        atividade = self._atividade(id_atividade)
+        return [
+            dict(e)
+            for e in self._estado["planejamento"]["ocorrencias"]
+            if e["atividade_id"] == id_atividade
+            and self._hora_encaixada(atividade, date.fromisoformat(e["dia"])) is not None
+        ]
+
+    def encaixar_tarefa(self, id_tarefa, dia, agora):
+        """Inclui a Tarefa no dia `dia` (sem hora). Se já estava encaixada, move."""
+        tarefa = self._tarefa(id_tarefa)
+        self._verificar_semana_planejavel(dia, agora)
+        if tarefa["concluida_em"] is not None:
+            raise RegraViolada("Esta Tarefa já está concluída.")
+        encaixes = [
+            e for e in self._estado["planejamento"]["tarefas"] if e["tarefa_id"] != id_tarefa
+        ]
+        encaixes.append({"tarefa_id": id_tarefa, "dia": dia.isoformat()})
+        encaixes.sort(key=lambda e: e["dia"])
+        self._estado["planejamento"]["tarefas"] = encaixes
+
+    def desencaixar_tarefa(self, id_tarefa, agora):
+        """Devolve a Tarefa à bandeja."""
+        self._tarefa(id_tarefa)
+        encaixe = self._encaixe_tarefa(id_tarefa)
+        if encaixe is None:
+            raise RegraViolada("Esta Tarefa não está encaixada.")
+        self._verificar_semana_planejavel(date.fromisoformat(encaixe["dia"]), agora)
+        self._estado["planejamento"]["tarefas"].remove(encaixe)
+
+    def tarefas_encaixadas_no_dia(self, dia, agora=None):
+        """Tarefas encaixadas no dia `dia` (formato de `listar_tarefas(agora)`)."""
+        texto = dia.isoformat()
+        ids = {e["tarefa_id"] for e in self._estado["planejamento"]["tarefas"] if e["dia"] == texto}
+        return [t for t in self.listar_tarefas(agora) if t["id"] in ids]
+
+    def planejamento_semana(self, dia, agora):
+        """Planejamento da Semana que contém `dia` (só a atual ou a próxima).
+
+        Devolve:
+        - `semana` (domingo), `proxima` (bool), `dias` (7 dates), `horas`
+          (ints de 0..23 a mostrar na grade: de 6h — ou antes, se algo
+          estiver mais cedo — até 23h);
+        - `grade`: 7 itens {dia, fixos, ocorrencias, tarefas}:
+          - `fixos`: blocos não movíveis, em ordem de início:
+            Eventos {tipo: "evento", id, titulo, inicio, fim ("HH:MM", "24:00"
+            se vai até a meia-noite), sobreposicao} e Atividades de horário
+            fixo previstas {tipo: "atividade", id, titulo, inicio, fim: None, feita};
+          - `ocorrencias`: encaixadas no dia, em ordem de hora:
+            {atividade_id, titulo, modo, dia, hora, dias_possiveis, feita};
+          - `tarefas`: Tarefas encaixadas no dia (formato de `listar_tarefas`);
+        - `bandeja`: Ocorrências não encaixadas das Atividades sem horário:
+          {atividade_id, titulo, modo, dia, dias_possiveis, feita}. "Todos os
+          dias"/"Dias": uma por dia previsto, presa ao dia (`dia` e
+          `dias_possiveis` = [dia]). "N vezes": uma por Ocorrência ainda não
+          encaixada (`dia` None; `dias_possiveis` = dias do trecho sem encaixe);
+        - `tarefas_bandeja`: Tarefas não concluídas sem encaixe nesta Semana,
+          com `encaixada_em` (date do encaixe em outra Semana, ou None).
+        """
+        self._verificar_semana_planejavel(dia, agora)
+        domingo = inicio_da_semana(dia)
+        dias = self._dias_da_semana(domingo)
+        grade = [{"dia": d, "fixos": [], "ocorrencias": [], "tarefas": []} for d in dias]
+
+        for evento in self.listar_eventos(agora):
+            inicio, termino = _para_data(evento["inicio"]), _para_data(evento["termino"])
+            for d in _dias_do_evento(evento):
+                if not domingo <= d <= dias[-1]:
+                    continue
+                meia_noite = datetime.combine(d, time())
+                ini = max(inicio, meia_noite)
+                fim = min(termino, meia_noite + timedelta(days=1))
+                grade[(d - domingo).days]["fixos"].append({
+                    "tipo": "evento",
+                    "id": evento["id"],
+                    "titulo": evento["titulo"],
+                    "inicio": ini.strftime("%H:%M"),
+                    "fim": "24:00" if fim.date() > d else fim.strftime("%H:%M"),
+                    "sobreposicao": evento["sobreposicao"],
+                })
+
+        bandeja = []
+        for atividade in self._estado["atividades"]:
+            base = {"atividade_id": atividade["id"], "titulo": atividade["titulo"]}
+            trechos = {}  # desde -> {"n", "dias", "encaixadas": [(dia, hora)]}
+            for i, d in enumerate(dias):
+                if not self._dia_previsto(atividade, d):
+                    continue
+                versao = self._versao_no_dia(atividade, d)
+                feita = d.isoformat() in atividade["feitas"]
+                if versao["horario"] is not None:
+                    grade[i]["fixos"].append({
+                        "tipo": "atividade",
+                        "id": atividade["id"],
+                        "titulo": atividade["titulo"],
+                        "inicio": versao["horario"],
+                        "fim": None,
+                        "feita": feita,
+                    })
+                    continue
+                modo = versao["recorrencia"]["modo"]
+                hora = self._hora_encaixada(atividade, d)
+                if modo == N_VEZES:
+                    trecho = trechos.setdefault(
+                        versao["desde"], {"n": versao["recorrencia"]["n"], "dias": [], "encaixadas": []}
+                    )
+                    trecho["dias"].append(d)
+                    if hora is not None:
+                        trecho["encaixadas"].append((d, hora))
+                elif hora is not None:
+                    grade[i]["ocorrencias"].append({
+                        **base, "modo": modo, "dia": d, "hora": hora,
+                        "dias_possiveis": [d], "feita": feita,
+                    })
+                else:
+                    bandeja.append({
+                        **base, "modo": modo, "dia": d, "dias_possiveis": [d], "feita": feita,
+                    })
+            for trecho in trechos.values():
+                ocupados = {d for d, _ in trecho["encaixadas"]}
+                livres = [d for d in trecho["dias"] if d not in ocupados]
+                for d, hora in trecho["encaixadas"]:
+                    grade[(d - domingo).days]["ocorrencias"].append({
+                        **base, "modo": N_VEZES, "dia": d, "hora": hora,
+                        "dias_possiveis": sorted(livres + [d]),
+                        "feita": d.isoformat() in atividade["feitas"],
+                    })
+                restantes = min(trecho["n"], len(trecho["dias"])) - len(trecho["encaixadas"])
+                for _ in range(max(0, restantes)):
+                    bandeja.append({
+                        **base, "modo": N_VEZES, "dia": None,
+                        "dias_possiveis": list(livres), "feita": False,
+                    })
+
+        encaixe_por_tarefa = {
+            e["tarefa_id"]: date.fromisoformat(e["dia"])
+            for e in self._estado["planejamento"]["tarefas"]
+        }
+        tarefas_bandeja = []
+        for tarefa in self.listar_tarefas(agora):
+            encaixe = encaixe_por_tarefa.get(tarefa["id"])
+            if encaixe is not None and domingo <= encaixe <= dias[-1]:
+                grade[(encaixe - domingo).days]["tarefas"].append(tarefa)
+            elif not tarefa["concluida"]:
+                tarefa["encaixada_em"] = encaixe
+                tarefas_bandeja.append(tarefa)
+
+        usadas = []
+        for coluna in grade:
+            coluna["fixos"].sort(key=lambda f: f["inicio"])
+            coluna["ocorrencias"].sort(key=lambda o: o["hora"])
+            usadas += [int(f["inicio"][:2]) for f in coluna["fixos"]]
+            usadas += [int(o["hora"][:2]) for o in coluna["ocorrencias"]]
+        primeira = min([6] + usadas)
+
+        return {
+            "semana": domingo,
+            "proxima": domingo != self.semanas_planejaveis(agora)[0],
+            "dias": dias,
+            "horas": list(range(primeira, 24)),
+            "grade": grade,
+            "bandeja": bandeja,
+            "tarefas_bandeja": tarefas_bandeja,
+        }
+
+    def _verificar_semana_planejavel(self, dia, agora):
+        if inicio_da_semana(dia) not in self.semanas_planejaveis(agora):
+            raise RegraViolada("Só a Semana atual e a próxima podem ser planejadas.")
+
+    def _encaixe_ocorrencia(self, id_atividade, dia):
+        texto = dia.isoformat()
+        for encaixe in self._estado["planejamento"]["ocorrencias"]:
+            if encaixe["atividade_id"] == id_atividade and encaixe["dia"] == texto:
+                return encaixe
+        return None
+
+    def _encaixe_tarefa(self, id_tarefa):
+        for encaixe in self._estado["planejamento"]["tarefas"]:
+            if encaixe["tarefa_id"] == id_tarefa:
+                return encaixe
+        return None
+
+    def _hora_encaixada(self, atividade, dia):
+        """Hora ("HH:MM") do encaixe válido da Atividade no dia, ou None."""
+        encaixe = self._encaixe_ocorrencia(atividade["id"], dia)
+        if encaixe is None or not self._dia_previsto(atividade, dia):
+            return None
+        if self._versao_no_dia(atividade, dia)["horario"] is not None:
+            return None
+        return encaixe["hora"]
+
+    def _dias_do_trecho(self, atividade, dia, versao):
+        """Dias da Semana de `dia` regidos pela mesma versão (ativos)."""
+        dias = []
+        for d in self._dias_da_semana(dia):
+            v = self._versao_no_dia(atividade, d)
+            if v is not None and v["desde"] == versao["desde"]:
+                dias.append(d)
+        return dias
+
+    def _limpar_encaixes_de_tarefas(self):
+        """Remove encaixes de Tarefas que não existem mais."""
+        ids = {t["id"] for t in self._estado["tarefas"]}
+        planejamento = self._estado["planejamento"]
+        planejamento["tarefas"] = [e for e in planejamento["tarefas"] if e["tarefa_id"] in ids]
+
     # ---- Consultas --------------------------------------------------
 
     def tela_inicial(self, agora):
@@ -646,6 +944,8 @@ class Organizador:
           com `sobreposicao`, `presenca` e `presenca_aberta`.
         - `ocorrencias`: Ocorrências de Atividades de hoje (ver
           `ocorrencias_do_dia`).
+        - `tarefas_planejadas`: Tarefas encaixadas hoje no Planejamento da
+          semana (formato de `listar_tarefas(agora)`, concluídas inclusive).
         """
         atrasadas, proximas = [], []
         limite = agora + JANELA_TELA_INICIAL
@@ -665,6 +965,7 @@ class Organizador:
             "proximas": sorted(proximas, key=por_prazo),
             "eventos": self.eventos_do_dia(agora.date(), agora),
             "ocorrencias": self.ocorrencias_do_dia(agora.date(), agora),
+            "tarefas_planejadas": self.tarefas_encaixadas_no_dia(agora.date(), agora),
         }
 
     def listar_registros_conclusao(self):
