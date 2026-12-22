@@ -1,78 +1,106 @@
-# Organizador pessoal
+# SupOrg: organizador pessoal
 
-Aplicativo web para registrar compromissos e afazeres, planejar a semana e acompanhar o próprio progresso, com um sistema de XP e recompensas para manter a motivação. O app registra e mostra; quem decide é você.
+Aplicativo web local para reunir compromissos, tarefas e hábitos num só lugar, planejar a semana e acompanhar se você está cumprindo o que se propôs. Cumprir rende XP, que você troca por recompensas que você mesmo cadastra.
 
-Roda localmente no seu computador, sem conta e sem internet: os dados ficam num arquivo JSON na sua máquina.
+O app registra e mostra; quem decide como usar o tempo é você. Ele roda no seu computador, sem conta e sem servidor externo, e guarda tudo num arquivo JSON local.
 
-## Funcionalidades
+## Como abrir
 
-- **Tarefas**: algo a fazer uma única vez, com Dificuldade (Muito difícil, Difícil, Média, Fácil) e prazo opcional. Tarefas atrasadas ficam destacadas e ainda podem ser concluídas por um tempo.
-- **Eventos**: compromissos com início e término, que podem atravessar dias. Sobreposições são permitidas e apenas sinalizadas. Você pode marcar **Presença** depois que o Evento começa.
-- **Atividades**: hábitos recorrentes, com ou sem horário fixo. A Recorrência pode ser *todos os dias*, *N vezes por semana* ou *dias da semana específicos*. Cada **Ocorrência** é marcada como feita ou não.
-- **Tela inicial**: o que está para hoje e para os próximos dias: Eventos, Ocorrências e Tarefas com prazo próximo ou atrasadas.
-- **Planejar Semana**: encaixe as Ocorrências sem horário fixo e as Tarefas nos dias e horas da semana atual ou da próxima, arrastando e soltando. Sem JavaScript, os mesmos encaixes funcionam por formulários.
-- **Gráficos e Tags**: cada Gráfico cria uma Tag de um tipo (Tarefa, Atividade ou Evento). Os itens com essa Tag alimentam barras de *feitas : previstas* por mês, ano ou todo o tempo, ou um contador de Presenças, no caso de Eventos.
-- **XP**: você ganha pontos ao concluir Tarefas (20 a 100, conforme a Dificuldade), ao cumprir Atividades na semana, ao comparecer a Eventos (quando configurado) e ao obter Conquistas. O extrato mostra cada lançamento.
-- **Conquistas**: marcos automáticos que dão XP bônus uma única vez. Exemplos: *Primeiro passo*, *Sequência de 7* e *Semana perfeita*.
-- **Recompensas**: você cadastra suas próprias recompensas com um custo em XP (ex.: "Pedir pizza") e as resgata quando tiver saldo.
-- **Lista de Compras**: lista simples de itens com nome, preço e link.
-
-A Semana vai de domingo a sábado. O vocabulário completo do domínio está no [GLOSSARY.md](GLOSSARY.md).
-
-## Como rodar
-
-Pré-requisito: [Python 3](https://www.python.org/downloads/) instalado. No Windows, marque a opção *Add python.exe to PATH* durante a instalação.
-
-### No Windows, com dois cliques
-
-Dê dois cliques em **`Abrir Organizador.bat`**, na raiz do projeto.
-
-- Na primeira vez, ele cria um ambiente virtual em `app\.venv` e instala as dependências, o que leva cerca de um minuto.
-- Depois disso, o app abre direto no navegador em <http://127.0.0.1:5000>.
-- Para encerrar, feche a janela do terminal que fica aberta.
-
-Para ter um atalho na Área de Trabalho, clique com o botão direito no `.bat` → *Enviar para* → *Área de trabalho (criar atalho)*.
-
-### Pelo terminal (qualquer sistema)
+Você precisa do [Python 3](https://www.python.org/downloads/). No Windows, marque *Add python.exe to PATH* na instalação.
 
 ```bash
-cd app
-python -m venv .venv
-# Windows: .venv\Scripts\activate    Linux/macOS: source .venv/bin/activate
+git clone https://github.com/RodrigoCCLeal/SupOrg.git
+```
+
+### Windows
+
+Dê dois cliques em **`Abrir Organizador.bat`**. O navegador abre em <http://127.0.0.1:5000>.
+
+A primeira vez exige internet e demora mais, porque o atalho cria o ambiente virtual em `app\.venv` e instala as dependências. Para encerrar o app, feche a janela do terminal.
+
+### Linux e macOS
+
+```bash
+cd SupOrg/app
+python3 -m venv .venv
+source .venv/bin/activate
 pip install -r requirements.txt
 python iniciar.py
 ```
 
-O `iniciar.py` sobe o app em <http://127.0.0.1:5000> e abre o navegador. Para subir sem abrir o navegador, use `python iniciar.py --sem-navegador`. Para desenvolver com recarga automática, use `python app.py`, que roda em modo de depuração.
+Para encerrar, use `Ctrl+C`.
 
-### Seus dados
+## O que dá para fazer
 
-Tudo fica em `app/dados.json`, criado no primeiro uso. O arquivo está no `.gitignore` e não vai para o repositório. Para fazer backup, basta copiá-lo.
+| Tela | Para que serve |
+|---|---|
+| **Início** | Ver o que há para hoje, as Tarefas que vencem em até 7 dias e as atrasadas, e marcar o que já foi feito. |
+| **Tarefas** | Registrar o que se faz uma única vez, com Dificuldade e, se quiser, prazo e descrição. |
+| **Eventos** | Registrar compromissos com início e término, e marcar Presença. Eventos no mesmo horário são permitidos; o app só avisa. |
+| **Atividades** | Manter hábitos que se repetem todos os dias, N vezes por semana ou em dias escolhidos, com ou sem horário fixo. |
+| **Planejar Semana** | Distribuir hábitos sem horário fixo e Tarefas na semana atual ou na próxima, arrastando ou preenchendo um formulário. |
+| **Gráficos** | Acompanhar um tema por mês, por ano ou em todo o período. |
+| **Recompensas** | Ver saldo e extrato de XP, Conquistas e Resgates, e cadastrar Recompensas. |
+| **Lista de Compras** | Anotar itens com nome e, se quiser, preço e link. É independente do resto do app. |
 
-## Testes
+Cada Gráfico cria uma Tag com o mesmo nome, que vale para um só tipo de item. Aplique a Tag às suas Tarefas ou Atividades para ver o feito em relação ao previsto, ou aos seus Eventos para contar Presenças.
+
+### Como ganhar XP
+
+| Ação | XP |
+|---|---|
+| Concluir uma Tarefa | 20 (Fácil), 40 (Média), 60 (Difícil) ou 100 (Muito difícil) |
+| Cumprir uma Atividade | Até 100 por semana, proporcional ao que foi feito |
+| Comparecer a um Evento | O valor que você definir ao criá-lo, se quiser |
+| Obter uma Conquista | 20, uma única vez cada |
+
+### Regras que vale conhecer
+
+- A Semana vai de domingo a sábado, e o XP das Atividades entra quando ela fecha.
+- Uma Atividade pode ser marcada como feita no próprio dia ou até 7 dias depois.
+- A Presença pode ser marcada do início do Evento até 7 dias após o término.
+- Uma Tarefa concluída some da lista após 7 dias, mas continua contando nos Gráficos.
+- Uma Tarefa atrasada ainda pode ser concluída por até 1 mês após o prazo. Depois disso, é apagada e conta como não feita.
+- Desmarcar algo retira o XP correspondente. Se você já o gastou, o saldo pode ficar negativo.
+
+## Seus dados
+
+Tudo fica em `app/dados.json`, criado no primeiro uso e ignorado pelo Git. Para fazer backup ou levar seus dados a outro computador, copie esse arquivo com o app fechado. Para recomeçar do zero, apague-o.
+
+## Desenvolvimento
+
+Com o ambiente virtual ativo, dentro de `app/`:
 
 ```bash
-cd app
-python -m pytest
+python app.py                       # modo de depuração, com recarga automática
+python iniciar.py --sem-navegador   # como no uso normal, sem abrir o navegador
+python -m pytest                    # testes
 ```
 
-## Estrutura
+O app usa Flask, Jinja2, CSS próprio e JavaScript puro. O código se divide em três camadas:
+
+- **`organizador.py`**: todas as regras, em Python puro. Não conhece o Flask nem lê o relógio: recebe a data e a hora de quem o chama, o que permite testar prazos e semanas sem esperar.
+- **`repositorio.py`**: lê e grava o arquivo JSON. A gravação é atômica, para que uma falha no meio não corrompa os dados.
+- **`app.py`**: rotas Flask que recebem os formulários, chamam as regras e montam as telas.
 
 ```
-app/
-  app.py            # rotas Flask e telas
-  organizador.py    # regras de negócio (Python puro, sem Flask)
-  repositorio.py    # leitura e escrita do dados.json
-  iniciar.py        # sobe o app e abre o navegador
-  templates/        # telas em Jinja2
-  static/           # CSS e o arrastar-e-soltar (JavaScript puro)
-  tests/            # testes com pytest
-docs/adr/           # decisões de arquitetura
-GLOSSARY.md         # linguagem do domínio
-.scratch/           # especificação e issues do desenvolvimento
-Abrir Organizador.bat
+SupOrg/
+├── Abrir Organizador.bat   atalho para Windows
+├── app/
+│   ├── app.py              rotas e telas
+│   ├── organizador.py      regras
+│   ├── repositorio.py      persistência
+│   ├── iniciar.py          sobe o app e abre o navegador
+│   ├── static/             CSS e arrastar e soltar
+│   ├── templates/          HTML (Jinja2)
+│   └── tests/              testes (pytest)
+├── docs/adr/               decisões de arquitetura
+├── GLOSSARY.md             vocabulário do projeto
+└── .scratch/organizador/   especificação e issues
 ```
 
-## Tecnologias
+Antes de mudar algo, vale ler o [glossário](GLOSSARY.md), que define os termos usados no código e nas telas, e a [especificação](.scratch/organizador/spec.md), que detalha as regras.
 
-Python, Flask, Jinja2 e pytest. A persistência é um arquivo JSON local, gravado de forma atômica. O arrastar-e-soltar usa JavaScript puro, sem framework.
+## Limites
+
+O app foi feito para uma pessoa, em tela de computador. Não tem login, sincronização, notificações nem layout para celular. O servidor é o de desenvolvimento do Flask e só atende o próprio computador; não o exponha na internet.
